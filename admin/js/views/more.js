@@ -41,6 +41,7 @@ export function renderMore(view) {
       h("div", { class: "panel-head" }, h("h2", {}, "Herramientas")),
       h("ul", { class: "task-list" },
         item("#/importar-precios", "upload", "Importar precios", "Lista mayorista (costos) o minorista (precios), en Excel o CSV"),
+        item("#/sincronizacion-mayorista", "tag", "Sincronización mayorista", "Costos de las yerbas desde Yerbas de la Buena Mayorista"),
         item("#/gondola", "image", "Góndola", "Envases (PNG 2:3) y orden de góndolas y yerbas en /yerbas"),
         item("#/optimizar-imagenes", "image", "Optimizar imágenes", "Pasar a WebP las imágenes pesadas, sin borrar los originales"),
         item("#/imagenes", "image", "Verificar imágenes", "Estado de todas las fotos y migración a Storage"),

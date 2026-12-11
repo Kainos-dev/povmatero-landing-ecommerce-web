@@ -1851,3 +1851,42 @@ a.move:hover { background: var(--a-sunken); }
 .push-state.is-on { color: var(--a-fg); }
 .push-chip { margin-left: 8px; vertical-align: middle; }
 .notice-inline-warn { color: var(--a-red); }
+
+/* ---------- Sincronización mayorista ---------- */
+.sync-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sync-split .card { display: flex; flex-direction: column; gap: 10px; }
+.sync-big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sync-alerts { display: flex; flex-direction: column; gap: 6px; }
+.sync-alerts .btn-sm { margin-left: 8px; }
+.check-line { display: flex; align-items: center; gap: 8px; font-size: var(--a-text-sm); cursor: pointer; }
+.check-line input { width: 18px; height: 18px; accent-color: var(--a-fg); flex: none; }
+.check-sm { margin-top: 6px; font-size: var(--a-text-xs); }
+.sync-table td { vertical-align: top; }
+.sync-table .badge { margin: 0 4px 4px 0; }
+.sync-picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sync-picker .input { flex: 1 1 260px; min-width: 0; }
+.sync-bulk { margin-top: 12px; }
+.sync-hist { font-size: var(--a-text-xs); color: var(--a-fg-2); }
+@media (max-width: 760px) {
+  .sync-split { grid-template-columns: 1fr; }
+}
+.sync-table .sync-name { min-width: 220px; }
+.sync-table .sync-name > a { font-weight: 600; }
+.sync-sup { display: block; margin-top: 2px; }
+.sync-move { white-space: nowrap; }
+.sync-move > span, .sync-move > small { display: block; }
+.sync-table td:last-child .actions { flex-direction: column; align-items: stretch; gap: 6px; }
+/* Variaciones: rojo sube, verde baja (con flecha ▲▼: no depende solo del color). */
+.sync-up { color: var(--a-red); font-weight: 600; }
+.sync-down { color: #067647; font-weight: 600; }
+/* Alertas: rojo = importante (variación > 25 %, editado después), amarillo = revisar. */
+.sync-flag-red { background: var(--a-red-bg); border-color: var(--a-red-line); color: var(--a-red); }
+.sync-flag-yellow { background: #fffaeb; border-color: #fedf89; color: #93370d; }
+.sync-filters { margin: 4px 0 12px; align-items: center; }
+.sync-filters select.input { flex: 0 1 200px; }
+.sync-count { flex: 1 0 auto; text-align: right; }
+.sync-applied { font-size: var(--a-text-sm); }
+@media (max-width: 760px) {
+  .sync-filters select.input { flex: 1 1 calc(50% - 5px); }
+  .sync-count { flex-basis: 100%; text-align: left; }
+}

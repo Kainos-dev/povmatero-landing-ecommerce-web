@@ -38,6 +38,50 @@ node push-send-test.cjs ..          # /api/push-send y /api/push-config: cifrado
 node legacy/concurrency-test.cjs .. # proveedor, ventas, conciliación a la vez
 ```
 
+## Sincronización mayorista (Postgres embebido, mayorista simulado)
+
+Usan `embedded-postgres` y `pg` (variable `PW`), aplican todas las migraciones
+y cargan el catálogo de `fixtures/povmatero-yerbas.json` con las 46 vinculaciones.
+El mayorista se simula con sus páginas guardadas (`fixtures/mayorista-paginas.json.gz`):
+ninguna prueba le hace pedidos reales. Correr desde la raíz del repo.
+
+```sh
+node tests/supplier-sync-db-test.cjs        # 20261118: vínculos, fórmula, alertas, conflictos, revertir, concurrencia, permisos, importador
+node tests/supplier-sync-endpoint-test.cjs  # /api/sync-mayorista: cron vs. admin, 401/403/503, Preview bloqueado (VERCEL_ENV), catálogo incompleto, fallas de red y de base
+node tests/supplier-sync-browser-test.cjs [carpeta de capturas]  # el panel completo en Chrome contra la base aislada
+node tests/supplier-sync-rollback-test.cjs  # controles SQL A/B/C y rollback (no toca supplier_orders de 20261109)
+node tests/supplier-sync-prices-test.cjs    # precios con y sin descuento: tarjetas REALES del 2026-12-11 (rebajada Y002), tachado, medio de pago, cantidad, HTML vs. datos
+node tests/supplier-sync-preview-db-test.cjs # la base rechaza consultar/aprobar/revertir/configurar con Origin de Preview (*.vercel.app ≠ producción)
+node tests/supplier-sync-ui-test.cjs [carpeta de capturas]  # celular y escritorio: colores ▲▼, alertas rojo/amarillo, buscador, filtros, última actualización aplicada, confirmación
+node tests/supplier-sync-backup-test.cjs    # respaldo previo (supabase/backups) y control posterior (checks/20261118_verificar_actualizacion_precios.sql)
+```
+
+Para revisar la sección a mano con una base aislada (nunca Supabase):
+
+```sh
+node tests/supplier-sync-local.cjs --offline   # http://localhost:5180/admin/ · admin@test.com / povmatero-local
+node tests/supplier-sync-local.cjs             # igual, pero «Consultar» lee el sitio real del mayorista (10 pedidos)
+node tests/supplier-sync-local.cjs --reset     # base nueva (se guarda en tests/pgdata-local-review, fuera de git)
+```
+
+El servidor local no puede llegar a producción: el proceso solo hace pedidos a
+localhost y al sitio público del mayorista (cualquier otro destino, Supabase
+real incluido, falla), el navegador recibe `Content-Security-Policy: connect-src 'self'`,
+la configuración de Supabase del panel se reemplaza por la base local y las
+demás funciones `/api/*` responden 503. Las claves son ficticias.
+
+Compatibilidad de versiones: `PW` elige la versión de Postgres según el
+`embedded-postgres` instalado ahí. Correr db, endpoint y rollback con una
+carpeta de `embedded-postgres@15.x` y otra de `@17.x` (las dos que usa
+Supabase). El 2026-12-11 pasaron en 15.20 y 17.12 (db, endpoint, rollback,
+precios, Preview en la base) y en 17 las de navegador.
+
+Controles SQL para producción: `supabase/checks/20261118_antes_y_despues_sincronizacion.sql`
+(A antes de migrar, C foto de precios antes y después, B después de migrar y
+vincular). Respaldo previo: `supabase/backups/20261211_respaldo_previo_sincronizacion.sql`.
+Después de aplicar precios: `supabase/checks/20261118_verificar_actualizacion_precios.sql`.
+Rollback: `supabase/rollbacks/20261118_revertir_sincronizacion.sql`.
+
 ## Navegador (Supabase simulado + guard)
 
 Para correr sin ninguna lectura de Supabase real, preparar una vez la caché del
