@@ -75,7 +75,7 @@ const topicFor = (eventKey) => crypto.createHash("sha256").update(String(eventKe
 // Lo que viaja al dispositivo: solo lo necesario para mostrar la notificación.
 function notificationPayload(p) {
   return JSON.stringify({
-    title: String(p?.title ?? "Povmatero").slice(0, 80),
+    title: String(p?.title ?? "povmatero").slice(0, 80),
     body: String(p?.body ?? "").slice(0, 200),
     url: typeof p?.url === "string" && p.url.startsWith("/admin/") ? p.url : "/admin/",
     tag: String(p?.tag ?? "povmatero").slice(0, 64),

@@ -112,7 +112,7 @@ const check = (n, c, d = "") => { c ? ok++ : fail++; console.log(`${c ? "OK   " 
         await page.click("text=/Seleccionar los \\d+ sin alertas/");
         await page.click(".sync-bulk .btn-primary");
         await page.click("text=Confirmar y aplicar");
-        await page.waitForSelector("text=Última actualización de precios aplicada en Povmatero", { timeout: 30000 });
+        await page.waitForSelector("text=Última actualización de precios aplicada en povmatero", { timeout: 30000 });
         const applied = await page.locator(".sync-applied").textContent();
         check("después de aplicar: fecha, cantidad y «aprobada a mano»", /\d{1,2}\/\d{1,2}\/\d{2}/.test(applied) && new RegExp(`${cleanN} precios`).test(applied) && /aprobada a mano/.test(applied), applied);
         check("…y la última consulta sigue mostrándose aparte", /Última consulta al mayorista:/.test(await page.locator("#sync-consult").locator("..").textContent()));

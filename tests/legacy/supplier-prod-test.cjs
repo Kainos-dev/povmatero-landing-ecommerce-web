@@ -117,7 +117,7 @@ const vOf = (st, prod, vn) => st.variants.find((v) => v.product.name === prod &&
     check("sin precios", !/\$/.test(await txt(page, ".sp-grid")));
     const imgs = await page.evaluate(() => ({ canarias: document.querySelector('.sp-card[data-product="3"] .sp-pack img')?.getAttribute("src"), esmeralda: document.querySelector('.sp-card[data-product="41"] .sp-pack img')?.getAttribute("src"), uruguay: !!document.querySelector('.sp-card[data-product="56"] .sp-pack img') }));
     check("fotos de la góndola (presentación → general → portada → genérico)", /shelf-v\d+-1\.png/.test(imgs.canarias) && /cover\.webp/.test(imgs.esmeralda) && !imgs.uruguay, JSON.stringify(imgs));
-    check("muestra el stock actual (Canarias 1 kg: 4)", /Stock actual 4/.test(await txt(page, row(st, "Canarias Tradicional", "1kg"))));
+    check("muestra el stock actual (Canarias 1 kg: 4)", /Stock propio 4/.test(await txt(page, row(st, "Canarias Tradicional", "1kg"))));
     // + seis veces → proyectado 10 al instante
     for (let i = 0; i < 6; i++) await page.click(`${row(st, "Canarias Tradicional", "1kg")} .sp-step:has-text("+")`);
     check("cantidad 6 → stock proyectado 10 inmediatamente", (await page.inputValue(`${row(st, "Canarias Tradicional", "1kg")} .sp-qty`)) === "6" && (await txt(page, `${row(st, "Canarias Tradicional", "1kg")} .sp-proj`)) === "10");
@@ -127,10 +127,10 @@ const vOf = (st, prod, vn) => st.variants.find((v) => v.product.name === prod &&
     await page.click(`${row(st, "Uruguay", "1kg")} .sp-step:has-text("+")`);
     await page.waitForTimeout(200);
     const sum = await txt(page, ".sp-summary");
-    check("resumen claro por marca con cantidades y stock proyectado", /CANARIAS|Canarias/.test(sum) && /Tradicional 1 kg\s*4 → 10\s*× 6/.test(sum) && /Baldo 500 g\s*0 → 5\s*× 5/.test(sum) && /4 presentaciones\s*20 unidades/.test(sum), sum);
+    check("resumen claro por marca con cantidades y stock proyectado", /CANARIAS|Canarias/.test(sum) && /Tradicional 1 kg\s*× 6\s*Stock 4 → 10/.test(sum) && /Baldo 500 g\s*× 5\s*Stock 0 → 5/.test(sum) && /4 presentaciones\s*20 unidades/.test(sum), sum);
     const msg = await page.inputValue(".msg-preview");
     check("mensaje de WhatsApp ordenado por marca", msg.indexOf("*CANARIAS*") < msg.indexOf("*BALDO*") && msg.indexOf("*BALDO*") < msg.indexOf("*REI VERDE*") && msg.indexOf("*REI VERDE*") < msg.indexOf("*OTRAS MARCAS*")
-      && /• Tradicional 1 kg × 6/.test(msg) && /• Baldo 500 g × 5/.test(msg) && /• Tradicional 1 kg × 8/.test(msg) && /Total: 20 unidades en 4 presentaciones\./.test(msg), msg);
+      && /• Tradicional 1 kg × 6/.test(msg) && /• Baldo 500 g × 5/.test(msg) && /• Tradicional 1 kg × 8/.test(msg) && msg.startsWith("Hola! Te paso el pedido de yerbas:\n") && !/Total|Gracias|Povmatero/i.test(msg) && /× \d+$/.test(msg), msg);
     // «En el pedido»
     await page.click('.sp-chip:has-text("En el pedido")'); await page.waitForTimeout(200);
     check("filtro «En el pedido (4)» muestra solo lo elegido", /En el pedido \(4\)/.test(await txt(page, ".sp-chips")) && (await page.$$eval(".sp-card", (c) => c.length)) === 4);
@@ -139,12 +139,12 @@ const vOf = (st, prod, vn) => st.variants.find((v) => v.product.name === prod &&
     check("el borrador se conserva al recargar", /20 unidades/.test(await txt(page, ".sp-summary")));
     // guardar: no suma stock
     const stockBefore = st.variants.map((v) => v.stock).join();
-    await page.fill('input[aria-label="Proveedor"]', "Distribuidora Sur");
+    await page.fill('input[aria-label="Proveedor (interno)"]', "Distribuidora Sur");
     await page.click('button:has-text("Guardar pedido y copiar mensaje")'); await page.waitForTimeout(1500);
     const created = st.calls.filter(([k]) => k === "admin_create_supplier_order");
     check("guardar: un pedido con las 4 presentaciones, SIN sumar stock", created.length === 1 && created[0][1].items.length === 4 && st.variants.map((v) => v.stock).join() === stockBefore && st.supplier[0].status === "pedido");
     const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
-    check("guardar: copia el mensaje con el proveedor", /Hola Distribuidora Sur!/.test(clip), clip.slice(0, 60));
+    check("guardar: copia el mensaje sin datos internos", clip.startsWith("Hola! Te paso el pedido de yerbas:") && !/Distribuidora/.test(clip), clip.slice(0, 60));
     check("guardar: se vacía el armado y aparece en «Pedidos anteriores»", /0 unidades/.test(await txt(page, ".sp-summary")) && /#700 · Distribuidora Sur/.test(await txt(page, ".supplier-card")));
     if (OUT) await page.screenshot({ path: `${OUT}/proveedor-escritorio.png`, fullPage: true });
 

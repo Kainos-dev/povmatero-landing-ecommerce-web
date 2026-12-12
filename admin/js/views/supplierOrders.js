@@ -2,16 +2,19 @@
 //   Armar:  yerbas con las fotos de la góndola, agrupadas por marca en el
 //           orden de compra (Canarias, Baldo, Esmeralda, Rei Verde, Sara,
 //           Barao, Pindaré, Verdecita y el resto). Por presentación: stock
-//           actual, cantidad a pedir (+ / −) y stock proyectado. Sin precios.
-//   Resumen: lo pedido por presentación, mensaje para WhatsApp, guardar.
-//           Guardar NO suma stock.
+//           propio, disponibilidad en el mayorista (última consulta guardada),
+//           costo, cantidad a pedir (+ / −), subtotal y stock proyectado.
+//   Resumen: peso, bultos y costo estimado siempre a la vista; lo pedido por
+//           presentación, mensaje para WhatsApp (solo yerbas y cantidades) y
+//           guardar. Guardar NO suma stock; la base congela el costo de cada línea.
 //   Recibir: «Confirmar pedido completo» (suma lo pedido) o «Confirmar con
 //           variaciones» (cantidades finales, quitar productos, resumen de
 //           diferencias). Lo valida la base: suma una sola vez y nunca una
 //           recepción vacía (public.admin_receive_supplier_order).
-import { h, mount, toast, errorMessage, normalizeText } from "../ui.js";
+import { h, mount, toast, errorMessage, formatPrice, normalizeText } from "../ui.js";
 import { optimizedSrc } from "/js/lib/images.js";
 import * as api from "../api/stockTools.js";
+import { MIN_GRAMS, SOURCE_LABEL, bundlesText, costText, formatKg, formatWhen, gramsOfVariant, lineCost, orderTotals, supplierAvailability } from "../replenishment.js";
 
 const message = (err) => (err?.hint === "empty_reception" ? err.message : api.toolErrorMessage(err, errorMessage));
 const DATE = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -73,24 +76,21 @@ function arrange(variants) {
 }
 
 // ---------------------------------------------------------------------
-// Mensaje para WhatsApp: agrupado por marca, en el mismo orden
+// Mensaje para WhatsApp: agrupado por marca, en el mismo orden. Solo yerbas y
+// cantidades: ni costos, ni peso, ni el nombre del proveedor, ni la nota interna.
 // items: [{ product_name, variant_name, quantity }]
 // ---------------------------------------------------------------------
-export function supplierMessage({ supplier, items, note }) {
+export function supplierMessage(items) {
   const lines = items.filter((i) => Number(i.quantity) > 0).map((i) => {
     const g = groupOf(i.product_name);
     return { ...i, g, short: shortName(i.product_name, g.name), pres: presentation(i.variant_name) };
   }).sort((a, b) => a.g.index - b.g.index || (a.g.name === OTHERS ? a.product_name.localeCompare(b.product_name, "es") : 0) || b.pres.grams - a.pres.grams);
-  const out = [`Hola${supplier ? ` ${supplier}` : ""}! Te paso el pedido de yerbas de Povmatero:`];
+  const out = ["Hola! Te paso el pedido de yerbas:"];
   let current = null;
   for (const l of lines) {
     if (l.g.name !== current) { current = l.g.name; out.push("", `*${current.toUpperCase()}*`); }
     out.push(`• ${l.short}${l.pres.label ? ` ${l.pres.label}` : ""} × ${l.quantity}`);
   }
-  const units = lines.reduce((n, l) => n + Number(l.quantity), 0);
-  out.push("", `Total: ${units} ${units === 1 ? "unidad" : "unidades"} en ${lines.length} ${lines.length === 1 ? "presentación" : "presentaciones"}.`);
-  if (note) out.push("", note);
-  out.push("", "¡Gracias!");
   return out.join("\n");
 }
 
@@ -114,11 +114,17 @@ function pack(product, variant = null, size = 72) {
 
 function stepper(value, { onChange, label, max = 9999 }) {
   const input = h("input", { type: "number", class: "input sp-qty", min: "0", max: String(max), step: "1", inputmode: "numeric", value: String(value), "aria-label": label });
-  const set = (n) => { const v = Math.max(0, Math.min(max, Number.isInteger(n) ? n : 0)); input.value = String(v); onChange(v); };
+  let current = value;
+  const clamp = (n) => Math.max(0, Math.min(max, Number.isInteger(n) ? n : 0));
+  // Solo avisa si cambió: al salir del campo no se vuelve a dibujar nada, así no se
+  // pierde el toque en el botón que hizo salir del campo («Ver resumen», «Guardar»).
+  const apply = (v) => { if (v !== current) { current = v; onChange(v); } };
+  const set = (n) => { const v = clamp(n); input.value = String(v); apply(v); };
   const minus = h("button", { type: "button", class: "sp-step", "aria-label": `Uno menos: ${label}`, disabled: value <= 0 }, "−");
   const plus = h("button", { type: "button", class: "sp-step", "aria-label": `Uno más: ${label}` }, "+");
   minus.addEventListener("click", () => set(Number(input.value) - 1));
   plus.addEventListener("click", () => set(Number(input.value) + 1));
+  input.addEventListener("input", () => apply(clamp(Math.floor(Number(input.value)))));   // en vivo, sin reescribir lo que se está tipeando
   input.addEventListener("change", () => set(Math.floor(Number(input.value))));
   return h("div", { class: "sp-stepper" }, minus, input, plus);
 }
@@ -128,9 +134,9 @@ function stepper(value, { onChange, label, max = 9999 }) {
 // ---------------------------------------------------------------------
 export async function renderSupplier(body) {
   mount(body, h("p", { class: "muted" }, "Cargando yerbas…"));
-  let variants;
+  let variants, rep;
   try {
-    variants = await api.listYerbasForSupplier();
+    [variants, rep] = await Promise.all([api.listYerbasForSupplier(), api.loadReplenishment()]);
   } catch (err) {
     console.error(err);
     mount(body, h("p", { class: "notice-warn" }, message(err)));
@@ -139,6 +145,7 @@ export async function renderSupplier(body) {
   const state = {
     byId: new Map(variants.map((v) => [v.id, v])),
     groups: arrange(variants),
+    rep,                     // costo y disponibilidad (null = base sin migrar)
     qty: new Map(),          // variante → cantidad a pedir
     supplier: "",
     note: "",
@@ -165,6 +172,22 @@ function draftItems(state) {
     const v = state.byId.get(id);
     return { variant_id: id, quantity: n, product_name: v.product.name, variant_name: v.name };
   });
+}
+
+// Costo, peso y disponibilidad de una presentación con su cantidad.
+function lineOf(state, id, quantity) {
+  const r = state.rep?.byVariant.get(id);
+  return { quantity, grams: gramsOfVariant(state.byId.get(id).name), cost: r?.cost ?? null, source: r?.source ?? null,
+    kind: supplierAvailability(state.rep, id).kind };
+}
+
+// Aviso de la última consulta guardada (no consulta nada).
+function consultNote(rep) {
+  const link = h("a", { href: "#/sincronizacion-mayorista" }, "Sincronización mayorista");
+  if (!rep) return h("p", { class: "notice-warn" }, "Falta aplicar la migración 20261212 en Supabase: todavía no se ven costos ni disponibilidad del mayorista.");
+  if (!rep.checkedAt) return h("p", { class: "notice-warn" }, "Todavía no hay ninguna consulta completa al mayorista: la disponibilidad figura sin confirmar. Consultá desde ", link, ".");
+  if (rep.stale) return h("p", { class: "notice-warn" }, "Última consulta al mayorista: ", h("strong", {}, formatWhen(rep.checkedAt)), ". Tiene más de 36 horas: los precios y la disponibilidad pueden haber cambiado. Actualizalos desde ", link, ".");
+  return h("p", { class: "hint sp-consult" }, "Última consulta al mayorista: ", h("strong", {}, formatWhen(rep.checkedAt)), ".");
 }
 
 function drawBuilder(view) {
@@ -217,20 +240,35 @@ function drawBuilder(view) {
       const pres = presentation(v.name);
       const n = state.qty.get(v.id) ?? 0;
       const projected = h("strong", { class: "sp-proj" }, String(v.stock + n));
+      const line = lineOf(state, v.id, n);
+      const av = supplierAvailability(state.rep, v.id);
+      const subtotal = h("strong", {});
+      const outNote = h("p", { class: "sp-out-note" }, "Agotada en el mayorista: podés pedirla igual, pero confirmala con el proveedor.");
+      const paintCost = (q) => {
+        subtotal.textContent = line.cost == null ? "sin costo" : formatPrice(lineCost(line.cost, q));
+        outNote.hidden = !(q > 0 && av.kind === "out");
+      };
+      paintCost(n);
       const row = h("div", { class: `sp-row${n ? " has-qty" : ""}`, "data-variant": v.id },
         h("div", { class: "sp-row-head" },
           h("span", { class: "sp-pres" }, pres.label),
-          h("span", { class: "sp-stock" }, "Stock actual ", h("strong", {}, String(v.stock)))),
+          h("span", { class: "sp-stock" }, "Stock propio ", h("strong", {}, String(v.stock)))),
+        h("div", { class: "sp-row-sup" },
+          h("span", { class: `sp-av sp-av-${av.tone}` }, av.text),
+          h("span", { class: "sp-cost" }, line.cost == null ? h("span", { class: "sp-nocost" }, "Costo desconocido") : [h("strong", {}, formatPrice(line.cost)), " c/u"],
+            line.cost != null && line.source !== "mayorista" ? h("small", {}, SOURCE_LABEL[line.source]) : null)),
         h("div", { class: "sp-row-ctrl" },
           stepper(n, { label: `${p.product.name} ${pres.label}`, onChange: (q) => {
             if (q > 0) state.qty.set(v.id, q); else state.qty.delete(v.id);
             projected.textContent = String(v.stock + q);
+            paintCost(q);
             row.classList.toggle("has-qty", q > 0);
             row.querySelector(".sp-step").disabled = q <= 0;
             view.saveDraft(); state.key = api.newKey();
             drawSummary(); drawChips();
           } }),
-          h("span", { class: "sp-proj-wrap" }, "Proyectado ", projected)));
+          h("span", { class: "sp-proj-wrap" }, h("span", {}, "Proyectado ", projected), h("span", { class: "sp-sub" }, "Subtotal ", subtotal))),
+        outNote);
       return row;
     });
     mount(el,
@@ -246,25 +284,27 @@ function drawBuilder(view) {
   function drawSummary() {
     const items = draftItems(state);
     const u = units();
-    const msgText = items.length ? supplierMessage({ supplier: state.supplier, items, note: state.note }) : "";
-    const supplier = h("input", { class: "input", maxlength: "120", placeholder: "Ej.: Distribuidora Sur", value: state.supplier, "aria-label": "Proveedor" });
-    const note = h("input", { class: "input", maxlength: "500", placeholder: "Opcional: entrega, forma de pago…", value: state.note, "aria-label": "Nota" });
+    const t = orderTotals(items.map((i) => lineOf(state, i.variant_id, i.quantity)));
+    const msgText = items.length ? supplierMessage(items) : "";
+    const supplier = h("input", { class: "input", maxlength: "120", placeholder: "Ej.: Distribuidora Sur", value: state.supplier, "aria-label": "Proveedor (interno)" });
+    const note = h("input", { class: "input", maxlength: "500", placeholder: "Opcional: entrega, forma de pago…", value: state.note, "aria-label": "Nota interna" });
     const preview = h("textarea", { class: "input msg-preview", rows: "8", readOnly: true, "aria-label": "Mensaje para el proveedor" }, msgText);
     preview.value = msgText;
     const errorBox = h("p", { class: "form-error", role: "alert", hidden: true });
     const save = h("button", { type: "button", class: "btn-primary btn-block", disabled: !items.length }, "Guardar pedido y copiar mensaje");
     const copy = h("button", { type: "button", class: "btn-ghost btn-block", disabled: !items.length }, "Copiar mensaje");
     const clear = h("button", { type: "button", class: "btn-ghost btn-sm", disabled: !items.length }, "Vaciar");
-    supplier.addEventListener("input", () => { state.supplier = supplier.value; preview.value = items.length ? supplierMessage({ supplier: state.supplier, items, note: state.note }) : ""; view.saveDraft(); state.key = api.newKey(); });
-    note.addEventListener("input", () => { state.note = note.value; preview.value = items.length ? supplierMessage({ supplier: state.supplier, items, note: state.note }) : ""; view.saveDraft(); state.key = api.newKey(); });
+    supplier.addEventListener("input", () => { state.supplier = supplier.value; view.saveDraft(); state.key = api.newKey(); });
+    note.addEventListener("input", () => { state.note = note.value; view.saveDraft(); state.key = api.newKey(); });
     copy.addEventListener("click", async () => toast(await copyText(preview.value) ? "Mensaje copiado." : "No se pudo copiar: seleccioná el texto y copialo."));
     clear.addEventListener("click", () => { state.qty.clear(); view.saveDraft(); state.key = api.newKey(); drawGrid(); drawSummary(); drawChips(); });
     save.addEventListener("click", async () => {
       save.disabled = true; save.textContent = "Guardando…"; errorBox.hidden = true;
       try {
         const res = await api.createSupplierOrder({ items, supplier: state.supplier.trim(), note: state.note.trim(), key: state.key });
-        const copied = await copyText(supplierMessage({ supplier: res.supplier, items: res.items, note: res.note }));
-        toast(`Pedido a proveedor #${res.id} guardado${copied ? " y mensaje copiado" : ""}. El stock se suma recién al confirmar la recepción.`);
+        const copied = await copyText(supplierMessage(res.items));
+        const saved = savedTotals(res.items);
+        toast(`Pedido a proveedor #${res.id} guardado${copied ? " y mensaje copiado" : ""}${saved ? `. Costo registrado: ${costText(saved)}` : ""}. El stock se suma al confirmar la recepción.`);
         state.qty.clear(); state.note = ""; state.key = api.newKey(); view.saveDraft();
         document.getElementById("sp-summary")?.classList.remove("open");
         drawGrid(); drawSummary(); drawChips(); loadHistory();
@@ -284,25 +324,29 @@ function drawBuilder(view) {
       h("div", { class: "sp-summary-head" },
         h("h3", {}, "Resumen del pedido"),
         h("button", { type: "button", class: "btn-ghost btn-sm sp-close", onclick: () => summary.classList.remove("open"), "aria-label": "Cerrar resumen" }, "Cerrar")),
+      totalsBox(t),
       items.length ? h("div", { class: "sp-summary-list" },
         [...byGroup].sort((a, b) => groupOf(a[1][0].product_name).index - groupOf(b[1][0].product_name).index).map(([g, list]) => h("div", {},
           h("p", { class: "sp-summary-group" }, g),
           h("ul", {}, list.map((i) => {
             const v = state.byId.get(i.variant_id);
+            const l = lineOf(state, i.variant_id, i.quantity);
             return h("li", {}, h("span", {}, `${shortName(i.product_name, g)} ${presentation(i.variant_name).label}`),
-              h("span", { class: "muted" }, `${v.stock} → ${v.stock + i.quantity}`),
-              h("strong", {}, `× ${i.quantity}`));
+              h("strong", {}, `× ${i.quantity}`),
+              h("span", { class: "muted" }, `Stock ${v.stock} → ${v.stock + i.quantity}`, l.kind === "out" ? h("span", { class: "sp-li-out" }, " · agotada en el mayorista") : null),
+              h("span", { class: "sp-li-cost" }, l.cost == null ? "sin costo" : formatPrice(lineCost(l.cost, i.quantity))));
           })))))
         : h("p", { class: "muted" }, "Sumá unidades con + en las yerbas que querés pedir."),
-      h("p", { class: "sp-total" }, h("span", {}, `${lines()} ${lines() === 1 ? "presentación" : "presentaciones"}`), h("strong", {}, `${u} ${u === 1 ? "unidad" : "unidades"}`)),
-      h("label", { class: "field" }, h("span", {}, "Proveedor"), supplier),
-      h("label", { class: "field" }, h("span", {}, "Nota"), note),
+      h("label", { class: "field" }, h("span", {}, "Proveedor (interno)"), supplier),
+      h("label", { class: "field" }, h("span", {}, "Nota interna"), note),
       h("label", { class: "field" }, h("span", {}, "Mensaje para WhatsApp"), preview),
-      h("p", { class: "hint" }, "Guardar el pedido no suma stock: se suma al confirmar la recepción."),
+      h("p", { class: "hint" }, "El mensaje lleva solo yerbas y cantidades. Guardar el pedido registra sus costos, que ya no cambian, y no suma stock: se suma al confirmar la recepción."),
       errorBox,
       h("div", { class: "sp-summary-actions" }, save, copy, clear));
     mount(bar,
-      h("span", {}, h("strong", {}, `${u} ${u === 1 ? "unidad" : "unidades"}`), ` · ${lines()} ${lines() === 1 ? "presentación" : "presentaciones"}`),
+      h("span", { class: "sp-bar-info" },
+        h("strong", {}, `${formatKg(t.grams)}${t.noGrams ? " (incompleto)" : ""} · ${costText(t)}`),
+        h("small", {}, `${bundlesText(t.grams)} · ${u} ${u === 1 ? "unidad" : "unidades"}`)),
       h("button", { type: "button", class: "btn-primary btn-sm", onclick: () => { summary.classList.add("open"); summary.scrollTop = 0; } }, "Ver resumen"));
     bar.hidden = !items.length;
   }
@@ -326,7 +370,7 @@ function drawBuilder(view) {
   mount(body,
     h("div", { class: "sp-layout" },
       h("div", { class: "sp-main" },
-        h("p", { class: "hint" }, "Tocá + en cada presentación. Ves el stock actual y cómo quedaría al recibir el pedido. Sin precios."),
+        consultNote(state.rep),
         h("div", { class: "sp-tools" }, search),
         chips,
         grid),
@@ -334,6 +378,30 @@ function drawBuilder(view) {
     bar,
     history);
   loadHistory();
+}
+
+// Peso, bultos y costo del pedido: arriba de todo en el resumen.
+function totalsBox(t) {
+  const row = (label, value, cls = "") => h("p", { class: `sp-tot-row ${cls}` }, h("span", {}, label), h("strong", {}, value));
+  return h("section", { class: "sp-totals", "aria-label": "Totales del pedido", "aria-live": "polite" },
+    h("div", { class: "sp-tot-main" },
+      h("div", {}, h("span", { class: "sp-tot-label" }, "Peso total"), h("strong", { class: "sp-tot-big", "data-total": "kg" }, formatKg(t.grams))),
+      h("div", {}, h("span", { class: "sp-tot-label" }, "Costo estimado"), h("strong", { class: "sp-tot-big", "data-total": "cost" }, formatPrice(t.cost), t.noCost ? h("small", {}, " (incompleto)") : null))),
+    h("div", { class: "sp-progress", "aria-hidden": "true" }, h("span", { class: t.grams >= MIN_GRAMS ? "is-full" : "", style: `width:${Math.min(100, (t.grams / MIN_GRAMS) * 100)}%` })),
+    h("p", { class: "sp-tot-bundles", "data-total": "bundles" }, bundlesText(t.grams)),
+    row(`${t.lines} ${t.lines === 1 ? "presentación" : "presentaciones"}`, `${t.units} ${t.units === 1 ? "unidad" : "unidades"}`),
+    t.outLines ? row("Agotadas en el mayorista", t.out ? formatPrice(t.out) : "sin costo", "is-out") : null,
+    t.unconfirmedLines ? row("Disponibilidad sin confirmar", t.unconfirmed ? formatPrice(t.unconfirmed) : "sin costo", "is-unconfirmed") : null,
+    t.estimated ? row("Con costo manual o estimado", formatPrice(t.estimated)) : null,
+    t.noCost ? h("p", { class: "sp-tot-warn" }, `Total incompleto: falta el costo de ${t.noCost} ${t.noCost === 1 ? "presentación" : "presentaciones"} (${t.noCostUnits} ${t.noCostUnits === 1 ? "unidad" : "unidades"}). No está sumado.`) : null,
+    t.noGrams ? h("p", { class: "sp-tot-warn" }, `Peso incompleto: ${t.noGrams} ${t.noGrams === 1 ? "presentación no indica" : "presentaciones no indican"} su peso.`) : null,
+    h("p", { class: "hint" }, "Mercadería sin envío: el proveedor lo cotiza aparte. Solo para tu gestión."));
+}
+
+// Totales con los costos guardados en el pedido; null = el pedido no tiene ninguno.
+function savedTotals(items, key = "quantity") {
+  if (!items.some((i) => i.unit_cost != null)) return null;
+  return orderTotals(items.map((i) => ({ quantity: Number(i[key] ?? 0), grams: gramsOfVariant(i.variant_name), cost: i.unit_cost == null ? null : Number(i.unit_cost), source: i.cost_source })));
 }
 
 // ---------------------------------------------------------------------
@@ -352,13 +420,29 @@ function supplierCard(o, view, reload) {
       h("span", { class: `badge supplier-st supplier-st-${o.status}` }, STATUS[o.status] ?? o.status),
       h("span", { class: "muted" }, `Pedido ${fmtDate(o.created_at)}${o.received_at ? ` · recibido ${fmtDate(o.received_at)}` : ""}${o.cancelled_at ? ` · cancelado ${fmtDate(o.cancelled_at)}` : ""}`));
   }
+  // Lo que se registró al guardar el pedido: nunca se recalcula con precios nuevos.
+  function savedCost() {
+    const asked = savedTotals(items);
+    const weight = orderTotals(items.map((i) => ({ quantity: i.quantity, grams: gramsOfVariant(i.variant_name), cost: null })));
+    const kg = `${formatKg(weight.grams)}${weight.noGrams ? " (incompleto)" : ""}`;
+    if (!asked) return h("p", { class: "muted" }, `${kg} · Sin costos registrados`);
+    const got = o.status === "recibido" ? savedTotals(items, "received_quantity") : null;
+    return h("p", { class: "muted" }, `${kg} · Costo registrado al guardarlo: `, h("strong", {}, costText(asked)),
+      got && got.cost !== asked.cost ? ` · de lo recibido: ${costText(got)}` : "",
+      asked.estimated ? ` · ${formatPrice(asked.estimated)} con costo manual o estimado` : "");
+  }
+  const hasCosts = items.some((i) => i.unit_cost != null);
+  function lineNote(i) {
+    const cost = i.unit_cost != null ? `${formatPrice(i.unit_cost)} c/u${i.cost_source === "mayorista" ? "" : ` (${SOURCE_LABEL[i.cost_source]})`}` : hasCosts ? "costo desconocido" : null;
+    return [i.variant_name ? presentation(i.variant_name).label : null, cost].filter(Boolean).join(" · ");
+  }
   function list() {
     return h("ul", { class: "order-lines" }, items.map((i) => {
       const got = i.received_quantity;
       const diff = o.status === "recibido" && got !== i.quantity;
       return h("li", { class: diff ? "sp-diff" : "" },
         h("span", { class: "order-line-qty" }, `${o.status === "recibido" ? got : i.quantity}×`),
-        h("span", { class: "order-line-name" }, i.product_name, i.variant_name ? h("small", {}, presentation(i.variant_name).label) : null,
+        h("span", { class: "order-line-name" }, i.product_name, lineNote(i) ? h("small", {}, lineNote(i)) : null,
           diff ? h("small", { class: "sp-diff-note" }, got === 0 ? `No vino (se pidieron ${i.quantity})` : `Se pidieron ${i.quantity}, llegaron ${got}`) : null));
     }));
   }
@@ -367,14 +451,14 @@ function supplierCard(o, view, reload) {
     if (o.status === "pedido") {
       buttons.push(h("button", { type: "button", class: "btn-primary btn-sm", onclick: confirmFull }, "Confirmar pedido completo"));
       buttons.push(h("button", { type: "button", class: "btn-ghost btn-sm", onclick: () => openVariations(o, view, reload) }, "Confirmar con variaciones"));
-      buttons.push(h("button", { type: "button", class: "btn-ghost btn-sm", onclick: async () => toast(await copyText(supplierMessage({ supplier: o.supplier, items, note: o.note })) ? "Mensaje copiado." : "No se pudo copiar.") }, "Copiar mensaje"));
+      buttons.push(h("button", { type: "button", class: "btn-ghost btn-sm", onclick: async () => toast(await copyText(supplierMessage(items)) ? "Mensaje copiado." : "No se pudo copiar.") }, "Copiar mensaje"));
       buttons.push(h("button", { type: "button", class: "btn-ghost btn-sm btn-danger", onclick: confirmCancel }, "Cancelar"));
     }
     mount(actions, buttons);
     const totals = o.status === "recibido"
       ? h("p", { class: "muted" }, `Pedido: ${units(items, "quantity")} · Recibido: ${units(items, "received_quantity")}`)
       : h("p", { class: "muted" }, `${units(items, "quantity")} unidades`);
-    mount(card, head(), list(), totals, o.note ? h("p", { class: "muted" }, o.note) : null, errorBox, actions);
+    mount(card, head(), list(), totals, savedCost(), o.note ? h("p", { class: "muted" }, o.note) : null, errorBox, actions);
   }
   async function run(button, fn, done) {
     errorBox.hidden = true;

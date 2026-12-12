@@ -24,7 +24,7 @@ function parse(event) {
 self.addEventListener("push", (event) => {
   const data = parse(event);
   // iOS exige mostrar una notificación por cada push.
-  event.waitUntil(self.registration.showNotification(String(data.title || "Povmatero"), {
+  event.waitUntil(self.registration.showNotification(String(data.title || "povmatero"), {
     body: String(data.body || "Hay novedades en el panel."),
     tag: String(data.tag || "povmatero"),
     icon: "/admin/icons/icon-192.png",

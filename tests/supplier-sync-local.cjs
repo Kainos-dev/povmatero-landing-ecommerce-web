@@ -1,6 +1,6 @@
 // Servidor local para revisar «Sincronización mayorista» con una base AISLADA.
 //
-//   PW=<carpeta con node_modules> node tests/supplier-sync-local.cjs [--port 5180] [--offline] [--reset]
+//   PW=<carpeta con node_modules> node tests/supplier-sync-local.cjs [--port 5180] [--offline] [--reset] [--demo]
 //
 //   * Postgres embebido con TODAS las migraciones del repo + catálogo de prueba
 //     (las 32 yerbas con sus precios públicos del 2026-12-09, costos coherentes
@@ -10,11 +10,14 @@
 //     correría en Vercel). Por defecto lee el sitio REAL del mayorista (10 pedidos,
 //     2 s entre cada uno). Con --offline usa las páginas guardadas el 2026-12-09.
 //   * /__local/cron simula la tarea diaria de Vercel (GET con CRON_SECRET).
+//   * --demo: base nueva en cada arranque, con dos consultas ya hechas y todos los
+//     casos de «Pedidos a proveedor» (tests/replenishment-demo.cjs). Sin red.
 //   * La base se guarda en tests/pgdata-local-review/ (fuera de git); --reset la borra.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
 const H = require("./supplier-sync-helpers.cjs");
 const { createLocalSupabase } = require("./local-sb.cjs");
+const { seedDemo } = require("./replenishment-demo.cjs");
 const syncHandler = require("../api/sync-mayorista.js");
 
 const ROOT = H.ROOT;
@@ -39,7 +42,8 @@ const CSP = "connect-src 'self'";
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".webp": "image/webp", ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 
-async function start({ port = 5180, offline = false, reset = false, dir = path.join(__dirname, "pgdata-local-review"), pgPort = 54350, supplierFetchOverride = null, quiet = false } = {}) {
+async function start({ port = 5180, offline = false, reset = false, dir = path.join(__dirname, "pgdata-local-review"), pgPort = 54350, supplierFetchOverride = null, quiet = false, demo = false } = {}) {
+  if (demo) { reset = true; offline = true; }
   const PORT = port, OFFLINE = offline, DIR = dir;
   const ORIGIN = `http://localhost:${PORT}`;
   const SB_URL = `${ORIGIN}/sb`;
@@ -57,12 +61,14 @@ async function start({ port = 5180, offline = false, reset = false, dir = path.j
   await db.root.query("insert into public.admin_users (user_id, role) values ($1, 'owner') on conflict do nothing", [H.USERS.admin.id]);
   await H.setSyncKey(db.root);
 
+  const demoData = demo ? await seedDemo(db) : null;
+
   const sb = createLocalSupabase({
     conn: db.conn, jwtSecret: KEYS.jwt, anonKey: KEYS.anon, serviceKey: KEYS.service,
     users: H.USERS, passwords: { [H.USERS.admin.email]: PASSWORD, [H.USERS.cliente.email]: PASSWORD },
   });
   const fx = OFFLINE ? H.supplierPages() : null;
-  const supplierFetch = supplierFetchOverride ?? (OFFLINE ? H.supplierFetch({ pages: fx.pages, robots: fx.robots }) : fetch);
+  const supplierFetch = supplierFetchOverride ?? (OFFLINE ? H.supplierFetch({ pages: demoData?.pages ?? fx.pages, robots: fx.robots }) : fetch);
   const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
 
   const server = http.createServer(async (req, res) => {
@@ -122,22 +128,23 @@ async function start({ port = 5180, offline = false, reset = false, dir = path.j
   });
   await new Promise((resolve) => server.listen(PORT, "127.0.0.1", resolve));
   {
-    log(`\nPanel local: ${ORIGIN}/admin/#/sincronizacion-mayorista`);
+    log(`\nPanel local: ${ORIGIN}/admin/#/${demo ? "stock-rapido?tab=proveedor" : "sincronizacion-mayorista"}`);
     log(`  Admin:   ${H.USERS.admin.email} / ${PASSWORD}`);
     log(`  Cliente: ${H.USERS.cliente.email} / ${PASSWORD} (sin permisos de admin)`);
     log(`  Mayorista: ${OFFLINE ? "páginas guardadas el 2026-12-09 (--offline)" : "sitio REAL (solo lectura, 10 pedidos por consulta)"}`);
     log(`  Simular la tarea diaria: ${ORIGIN}/__local/cron`);
-    log("  Base aislada en tests/pgdata-local-review (no es Supabase). Ctrl+C para cerrar.\n");
+    log(`  Base aislada en tests/${path.basename(dir)} (no es Supabase). Ctrl+C para cerrar.\n`);
   }
   const close = async () => { await new Promise((r) => server.close(r)); await db.stop().catch(() => {}); };
-  return { db, close, origin: ORIGIN, keys: KEYS };
+  return { db, close, origin: ORIGIN, keys: KEYS, demo: demoData };
 }
 
 module.exports = { start, PASSWORD };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  start({ port: Number(args[args.indexOf("--port") + 1]) || 5180, offline: args.includes("--offline"), reset: args.includes("--reset") })
+  start({ port: Number(args[args.indexOf("--port") + 1]) || 5180, offline: args.includes("--offline"), reset: args.includes("--reset"), demo: args.includes("--demo"),
+    ...(args.includes("--demo") ? { dir: path.join(__dirname, "pgdata-local-demo"), pgPort: 54351 } : {}) })
     .then(({ close }) => {
       const stop = async () => { await close(); process.exit(0); };
       process.on("SIGINT", stop);

@@ -382,7 +382,7 @@ function itemsPanel(order, reload) {
 function contactPanel(order) {
   const number = whatsappNumber(order.customer_phone);
   const first = (order.customer_name || "").split(" ")[0];
-  const text = `Hola${first ? ` ${first}` : ""}! Te escribimos de Povmatero por tu ${order.kind === "presencial" ? "compra" : "pedido"} ${order.kind === "yerbas" ? "de yerbas " : ""}${orderLabel(order)}.`;
+  const text = `Hola${first ? ` ${first}` : ""}! Te escribimos de povmatero por tu ${order.kind === "presencial" ? "compra" : "pedido"} ${order.kind === "yerbas" ? "de yerbas " : ""}${orderLabel(order)}.`;
   return h("section", { class: "panel" },
     h("div", { class: "panel-head" }, h("h2", {}, "Cliente")),
     h("div", { class: "order-contact" },

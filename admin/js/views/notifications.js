@@ -14,7 +14,7 @@ function iphoneSteps() {
   return h("ol", { class: "push-steps" },
     h("li", {}, "Abrí ", h("strong", {}, `${location.host}/admin`), " en ", h("strong", {}, "Safari"), "."),
     h("li", {}, "Tocá ", h("strong", {}, "Compartir"), " (el cuadrado con la flecha) y elegí ", h("strong", {}, "Agregar a inicio"), "."),
-    h("li", {}, "Abrí ", h("strong", {}, "Povmatero"), " desde el ícono nuevo de la pantalla de inicio e ingresá con tu cuenta."),
+    h("li", {}, "Abrí ", h("strong", {}, "povmatero"), " desde el ícono nuevo de la pantalla de inicio e ingresá con tu cuenta."),
     h("li", {}, "Volvé a esta pantalla (", h("strong", {}, "Más → Notificaciones"), ") y tocá ", h("strong", {}, "Activar notificaciones"), "."),
     h("li", {}, "Cuando el iPhone pregunte, tocá ", h("strong", {}, "Permitir"), "."));
 }
@@ -56,7 +56,7 @@ export async function renderNotifications(view) {
       parts.push(h("p", { class: "notice-warn" }, "Este navegador no admite notificaciones web. Probá con Safari (iPhone, instalado en la pantalla de inicio), Chrome, Edge o Firefox."));
     } else if (Notification.permission === "denied") {
       parts.push(h("p", { class: "notice-warn" }, s.ios
-        ? "Las notificaciones están bloqueadas. Activalas en Ajustes → Notificaciones → Povmatero y volvé a abrir el panel."
+        ? "Las notificaciones están bloqueadas. Activalas en Ajustes → Notificaciones → povmatero y volvé a abrir el panel."
         : "Las notificaciones están bloqueadas para este sitio. Habilitalas desde el candado de la barra de direcciones."));
     } else {
       const on = !!sub && Notification.permission === "granted";

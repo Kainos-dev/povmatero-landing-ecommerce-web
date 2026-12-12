@@ -123,6 +123,7 @@ function collectFilters(searchParams) {
     const parts = k.split(".");
     const last = parts.pop();
     const path = parts.join(".");
+    if (last === "order" && path) { byPath.set(`${path} order`, v); continue; }   // orden de una tabla embebida
     if (last === "or" || last === "and") add(path, { logic: last, body: v });
     else add(path, { col: last, expr: v });
   }
@@ -178,7 +179,7 @@ function createLocalSupabase({ conn, jwtSecret, anonKey, serviceKey, users, pass
         : fk.dst_cols.map((c, i) => `${childAlias}.${qi(c)} = ${alias}.${qi(fk.src_cols[i])}`);
       const sub = projection(rel, childAlias, it.children, filtersByPath, childPath, params, depth + 1);
       const conds = [...join, ...whereSql(childAlias, filtersByPath.get(childPath), params), ...sub.innerConds];
-      const order = many ? "" : "";
+      const order = many ? orderSql(childAlias, filtersByPath.get(`${childPath} order`)) : "";
       const subSql = many
         ? `coalesce((select json_agg(json_build_object(${sub.fields.join(", ")})${order}) from public.${qi(rel)} ${childAlias} where ${conds.join(" and ")}), '[]'::json)`
         : `(select json_build_object(${sub.fields.join(", ")}) from public.${qi(rel)} ${childAlias} where ${conds.join(" and ")} limit 1)`;
@@ -249,7 +250,7 @@ function createLocalSupabase({ conn, jwtSecret, anonKey, serviceKey, users, pass
           const i = (fn.proargnames ?? []).indexOf(k);
           if (i < 0) throw httpError(404, "PGRST202", `Argumento desconocido ${k}`);
           const type = fn.types[i];
-          params.push(/json/.test(type) ? JSON.stringify(v) : v);
+          params.push(v !== null && /json/.test(type) ? JSON.stringify(v) : v);   // null de JSON → NULL de SQL, como PostgREST
           list.push(`${qi(k)} => $${params.length}::${type}`);
         }
         const call = `public.${qi(name)}(${list.join(", ")})`;

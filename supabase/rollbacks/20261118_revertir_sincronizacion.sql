@@ -13,6 +13,10 @@
 --
 -- Antes de correrlo, sacar la tarea diaria de vercel.json o publicar una
 -- versión sin /api/sync-mayorista: si no, la tarea fallará (sin tocar nada).
+--
+-- Si está aplicada 20261212000000_supplier_replenishment.sql, correr ANTES
+--   supabase/rollbacks/20261212_revertir_reposicion.sql
+-- (los pedidos a proveedor leen estas tablas para el costo de cada línea).
 -- =====================================================================
 
 begin;

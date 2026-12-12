@@ -74,7 +74,7 @@ const DIR = path.join(__dirname, `pgdata-browser-${Date.now()}`);
     await page.waitForSelector("#sync-consult");
     const consultText = await page.locator("#sync-consult").locator("..").textContent();
     const applyText = await page.locator("#sync-apply").locator("..").textContent();
-    check("separa CONSULTAR («no cambia nada») de APLICAR («solo lo que aprobás»)", /No cambia nada en Povmatero/.test(consultText) && /solo de lo que aprobás/.test(applyText));
+    check("separa CONSULTAR («no cambia nada») de APLICAR («solo lo que aprobás»)", /No cambia nada en povmatero/.test(consultText) && /solo de lo que aprobás/.test(applyText));
     check("sin consultas todavía: lo dice", /Todavía no se consultó/.test(consultText));
     await page.screenshot({ path: path.join(SHOTS, "01-inicio.png"), fullPage: true });
 

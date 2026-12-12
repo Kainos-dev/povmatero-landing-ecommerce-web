@@ -392,7 +392,7 @@ if (OUT) fs.mkdirSync(OUT, { recursive: true });
       const appleSize = await new Promise((res) => { const im = new Image(); im.onload = () => res(`${im.naturalWidth}x${im.naturalHeight}`); im.onerror = () => res("error"); im.src = apple; });
       return { link, m, sizes, appleSize, capable: document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content };
     });
-    check("manifest del panel: standalone, alcance /admin/, inicio en el panel", r.m.display === "standalone" && r.m.scope === "/admin/" && r.m.start_url.startsWith("/admin/") && r.m.short_name === "Povmatero", JSON.stringify(r.m).slice(0, 200));
+    check("manifest del panel: standalone, alcance /admin/, inicio en el panel", r.m.display === "standalone" && r.m.scope === "/admin/" && r.m.start_url.startsWith("/admin/") && r.m.short_name === "povmatero", JSON.stringify(r.m).slice(0, 200));
     check("íconos 192, 512, maskable 512 y apple-touch 180 cargan", JSON.stringify(r.sizes) === '["192x192","512x512","512x512"]' && r.appleSize === "180x180" && r.capable === "yes", JSON.stringify([r.sizes, r.appleSize]));
     await ctx.close(); }
 
@@ -414,7 +414,7 @@ if (OUT) fs.mkdirSync(OUT, { recursive: true });
     await fire("push", { data: { json: () => ({ title: "x", url: "https://evil.com/robo" }) } });
     check("SW: nunca abre direcciones fuera del panel", shown[1].data.url === "/admin/#/pedidos");
     await fire("push", { data: { json: () => { throw new Error("no json"); }, text: () => "hola" } });
-    check("SW: un push sin formato igual muestra una notificación (iOS lo exige)", shown[2]?.title === "Povmatero" && shown[2].body === "hola");
+    check("SW: un push sin formato igual muestra una notificación (iOS lo exige)", shown[2]?.title === "povmatero" && shown[2].body === "hola");
     await fire("notificationclick", { notification: { close() {}, data: { url: "/admin/#/pedidos/301" } } });
     check("SW: tocarla con el panel cerrado abre el pedido", opened[0] === "https://povmatero.test/admin/#/pedidos/301", JSON.stringify(opened));
     windows.push({ url: "https://povmatero.test/admin/#/inicio", focus: async () => {}, navigate: async (u) => navigated.push(u) });

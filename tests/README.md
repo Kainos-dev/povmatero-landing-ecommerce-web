@@ -54,6 +54,8 @@ node tests/supplier-sync-prices-test.cjs    # precios con y sin descuento: tarje
 node tests/supplier-sync-server-key-test.cjs # clave del servidor: sin ella (navegador, Preview, clave secreta de Supabase) la base rechaza toda escritura; el catálogo solo lo entrega el servidor; rotación
 node tests/supplier-sync-integrity-test.cjs  # vinculación vigente al aplicar, automática solo sin alertas, candado único y carreras aplicar/excluir/desvincular/revincular/consultar
 node tests/supplier-sync-ui-test.cjs [carpeta de capturas]  # celular y escritorio: colores ▲▼, alertas rojo/amarillo, buscador, filtros, última actualización aplicada, confirmación
+node tests/replenishment-db-test.cjs         # 20261212: costo de reposición, disponibilidad, costos congelados, permisos, controles SQL y rollback
+node tests/replenishment-browser-test.cjs [carpeta de capturas]  # pedidos a proveedor (costo, kilos, bultos, mensaje), valor de reposición en Inicio, marca en minúsculas, celular
 node tests/supplier-sync-backup-test.cjs    # respaldo previo (supabase/backups) y control posterior (checks/20261118_verificar_actualizacion_precios.sql)
 ```
 
@@ -62,6 +64,7 @@ Para revisar la sección a mano con una base aislada (nunca Supabase):
 ```sh
 node tests/supplier-sync-local.cjs --offline   # http://localhost:5180/admin/ · admin@test.com / povmatero-local
 node tests/supplier-sync-local.cjs             # igual, pero «Consultar» lee el sitio real del mayorista (10 pedidos)
+node tests/supplier-sync-local.cjs --demo      # sin red: dos consultas ya hechas, agotadas, sin vincular, sin costo, pedidos anteriores (base nueva en cada arranque)
 node tests/supplier-sync-local.cjs --reset     # base nueva (se guarda en tests/pgdata-local-review, fuera de git)
 ```
 

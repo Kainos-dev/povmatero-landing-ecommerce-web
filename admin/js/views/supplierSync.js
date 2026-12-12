@@ -1,7 +1,7 @@
 // Sincronización mayorista: costos de las yerbas desde Yerbas de la Buena Mayorista.
 //
 //   1. CONSULTAR al mayorista (lee precios publicados; no cambia nada acá).
-//   2. APLICAR en Povmatero (cambia costo y precio de venta de lo que aprobás).
+//   2. APLICAR en povmatero (cambia costo y precio de venta de lo que aprobás).
 //
 // Pestañas (#/sincronizacion-mayorista?tab=…): pendientes · vinculaciones ·
 // mayorista · historial.
@@ -191,19 +191,19 @@ export async function renderSupplierSync(view, query = {}) {
     h("div", { class: "sync-split" },
       h("section", { class: "card", "aria-labelledby": "sync-consult" },
         h("h3", { id: "sync-consult" }, "1. Consultar al mayorista"),
-        h("p", { class: "muted" }, "Lee los precios publicados y arma propuestas. ", h("strong", {}, "No cambia nada en Povmatero.")),
+        h("p", { class: "muted" }, "Lee los precios publicados y arma propuestas. ", h("strong", {}, "No cambia nada en povmatero.")),
         runLine,
         lastOk && lastOk !== lastRun ? h("p", { class: "muted" }, `Última completa: ${when(lastOk.started_at)}`) : null,
         h("div", { class: "actions" }, consultBtn),
         consultMsg,
         h("label", { class: "check-line" }, autoFetch, h("span", {}, "Consulta automática todos los días entre las 8:00 y las 9:00"))),
       h("section", { class: "card", "aria-labelledby": "sync-apply" },
-        h("h3", { id: "sync-apply" }, "2. Aplicar en Povmatero"),
+        h("h3", { id: "sync-apply" }, "2. Aplicar en povmatero"),
         h("p", { class: "muted" }, "Cambia costo y precio de venta ", h("strong", {}, "solo de lo que aprobás"), ". Si algo se editó a mano después de la consulta, no se pisa."),
         h("p", {}, h("strong", { class: "sync-big" }, String(pending.length)), " ", pending.length === 1 ? "cambio pendiente de revisión" : "cambios pendientes de revisión",
           pending.length ? h("span", { class: "muted" }, ` · ${pending.filter((c) => c.flags.some((f) => BLOCKING.includes(f))).length} con alertas`) : null),
         data.lastApplied
-          ? h("p", { class: "sync-applied" }, "Última actualización de precios aplicada en Povmatero: ", h("strong", {}, when(data.lastApplied.at)),
+          ? h("p", { class: "sync-applied" }, "Última actualización de precios aplicada en povmatero: ", h("strong", {}, when(data.lastApplied.at)),
               h("span", { class: "muted" }, ` · ${plural(data.lastApplied.count, "precio", "precios")} · ${data.lastApplied.auto ? "automática" : "aprobada a mano"}`))
           : h("p", { class: "muted sync-applied" }, "Todavía no se aplicó ningún precio desde esta sección."),
         h("label", { class: "check-line" }, autoApply, h("span", {}, "Aplicación automática (solo cambios sin alertas)")),
@@ -287,7 +287,7 @@ export async function renderSupplierSync(view, query = {}) {
       const list = pending.filter((c) => confirmIds.includes(c.id));
       const withAlerts = list.filter((c) => c.flags.some((f) => BLOCKING.includes(f))).length;
       return h("div", { class: "confirm-box", role: "alertdialog", "aria-label": "Confirmar cambios" },
-        h("p", {}, h("strong", {}, `Aplicar ${plural(list.length, "cambio", "cambios")} en Povmatero.`), " Cambia costo y precio de venta en la tienda."),
+        h("p", {}, h("strong", {}, `Aplicar ${plural(list.length, "cambio", "cambios")} en povmatero.`), " Cambia costo y precio de venta en la tienda."),
         withAlerts ? h("p", {}, `${plural(withAlerts, "tiene", "tienen")} alertas: revisalos antes de confirmar.`) : null,
         h("p", { class: "muted" }, "Si alguno se editó a mano después de la consulta, no se aplica (queda como conflicto)."),
         h("div", { class: "actions" },
@@ -496,11 +496,11 @@ export async function renderSupplierSync(view, query = {}) {
         filters.map(([k, label]) => h("a", { href: `${ROUTE}?tab=mayorista&f=${k}`, class: k === filter ? "active" : "" }, label))),
       h("section", { class: "card" },
         h("p", { class: "muted" }, lastOk
-          ? `Precios de la última consulta completa (${when(lastOk.started_at)}). Esto es solo lo que publica el mayorista: no cambia nada en Povmatero.`
+          ? `Precios de la última consulta completa (${when(lastOk.started_at)}). Esto es solo lo que publica el mayorista: no cambia nada en povmatero.`
           : "Todavía no hay una consulta completa: los precios aparecen después de la primera."),
         h("div", { class: "toolbar" }, search),
         h("div", { class: "table-wrap" }, h("table", { class: "table sync-table" },
-          h("thead", {}, h("tr", {}, ["SKU", "Producto", "Peso", "Precio unitario", "Descuento por cantidad", "Stock", "En Povmatero", "", ""].map((t) => h("th", {}, t)))),
+          h("thead", {}, h("tr", {}, ["SKU", "Producto", "Peso", "Precio unitario", "Descuento por cantidad", "Stock", ["En ", h("span", { class: "brand-name" }, "povmatero")], "", ""].map((t) => h("th", {}, t)))),
           tbody))));
     draw();
   }
@@ -557,7 +557,7 @@ export async function renderSupplierSync(view, query = {}) {
           h("thead", {}, h("tr", {}, ["Fecha", "Origen", "Resultado", "Productos", "Pedidos", "Detalle"].map((t) => h("th", {}, t)))),
           h("tbody", {}, runRows.length ? runRows : h("tr", {}, h("td", { class: "empty", colspan: "6" }, "Todavía no hay consultas.")))))),
       h("section", { class: "card" },
-        h("h3", {}, "Actualizaciones en Povmatero"),
+        h("h3", {}, "Actualizaciones en povmatero"),
         h("p", { class: "muted" }, "Revertir vuelve al costo y precio anteriores solo si nadie los cambió después; si cambiaron, no se pisa nada."),
         histItems.length ? filterBar(renderHistory.filters ??= {}, histItems, { label: "actualizaciones", kinds: [["", "Todas"], ["sube", "Aumentos"], ["baja", "Disminuciones"]] }) : null,
         h("div", { class: "table-wrap" }, h("table", { class: "table sync-table" },

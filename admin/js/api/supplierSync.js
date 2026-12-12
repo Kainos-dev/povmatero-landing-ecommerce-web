@@ -2,8 +2,8 @@
 //
 // Dos cosas distintas, a propósito separadas:
 //   * CONSULTAR al mayorista: /api/sync-mayorista lee sus precios publicados y
-//     arma propuestas. No cambia nada en Povmatero.
-//   * APLICAR en Povmatero: supplier_apply_changes cambia costo y precio de
+//     arma propuestas. No cambia nada en povmatero.
+//   * APLICAR en povmatero: supplier_apply_changes cambia costo y precio de
 //     venta de las propuestas que se aprueban (la base verifica conflictos).
 // Las lecturas son solo para admins (RLS). Toda escritura pasa por
 // /api/sync-mayorista y por funciones de la base que registran quién y cuándo.
@@ -41,7 +41,7 @@ export async function loadSupplierSync() {
     supabase.from("supplier_links").select("variant_id, supplier_product_id, mode, note, updated_at").then(check),
     supabase.from("supplier_price_changes").select(CHANGE_COLUMNS).in("status", ["pendiente", "conflicto"]).order("id", { ascending: false }).limit(500).then(check),
     supabase.from("supplier_price_changes").select(CHANGE_COLUMNS).in("status", ["aplicado", "rechazado", "revertido"]).order("id", { ascending: false }).limit(200).then(check),
-    // Última aplicación en Povmatero (un lote comparte decided_at: misma transacción).
+    // Última aplicación en povmatero (un lote comparte decided_at: misma transacción).
     supabase.from("supplier_price_changes").select("decided_at, auto_applied").in("status", ["aplicado", "revertido"]).not("decided_at", "is", null).order("decided_at", { ascending: false }).limit(500).then(check),
     listYerbas(),
   ]);

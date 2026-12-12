@@ -35,6 +35,9 @@ export async function renderStockTools(view, query = {}) {
     tabs,
     body);
 
+  // El pedido a proveedor trae sus propios datos (no hace falta pedir todo el catálogo).
+  if (tab === "proveedor") { await renderSupplier(body); return; }
+
   let variants;
   try {
     variants = await api.listVariantsForStock();
@@ -46,7 +49,6 @@ export async function renderStockTools(view, query = {}) {
   const byId = new Map(variants.map((v) => [v.id, v]));
   const ctx = { variants, byId };
   if (tab === "movimiento") renderMovement(body, ctx);
-  else if (tab === "proveedor") renderSupplier(body);
   else renderSale(body, ctx);
 }
 

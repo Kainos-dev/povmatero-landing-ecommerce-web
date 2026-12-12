@@ -161,13 +161,34 @@ export async function listYerbasForSupplier() {
   }));
 }
 
+// Costo de reposición y disponibilidad en el mayorista de cada presentación de
+// yerba, según la última consulta GUARDADA (migración 20261212): un solo pedido a
+// la base, nunca al mayorista. null = la base todavía no tiene la función.
+//   { checkedAt, stale, byVariant: Map id → { cost, source, availability, missing_since } }
+export async function loadReplenishment() {
+  const { data, error } = await supabase.rpc("admin_yerba_replenishment");
+  if (error) {
+    if (error.code === "PGRST202") return null;
+    throw error;
+  }
+  if (!data) return null;
+  return {
+    checkedAt: data.checked_at,
+    stale: data.stale,
+    byVariant: new Map(data.items.map((i) => [Number(i.variant_id), { ...i, cost: i.cost == null ? null : Number(i.cost) }])),
+  };
+}
+
 export async function listSupplierOrders(limit = 100) {
-  return check(await supabase
+  const query = (costs) => supabase
     .from("supplier_orders")
-    .select("id, supplier, note, status, created_at, received_at, cancelled_at, supplier_order_items (id, variant_id, product_name, variant_name, quantity, received_quantity)")
+    .select(`id, supplier, note, status, created_at, received_at, cancelled_at, supplier_order_items (id, variant_id, product_name, variant_name, quantity, received_quantity${costs})`)
     .order("created_at", { ascending: false })
     .order("id", { referencedTable: "supplier_order_items", ascending: true })
-    .limit(limit));
+    .limit(limit);
+  let res = await query(", unit_cost, cost_source");
+  if (res.error?.code === "42703") res = await query("");   // base sin la migración 20261212
+  return check(res);
 }
 
 export async function createSupplierOrder({ items, supplier, note, key }) {

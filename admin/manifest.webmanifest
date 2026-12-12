@@ -1,7 +1,7 @@
 {
-  "name": "Povmatero · Panel",
-  "short_name": "Povmatero",
-  "description": "Panel de administración de Povmatero: pedidos y avisos.",
+  "name": "povmatero · Panel",
+  "short_name": "povmatero",
+  "description": "Panel de administración de povmatero: pedidos y avisos.",
   "id": "/admin/",
   "start_url": "/admin/#/inicio",
   "scope": "/admin/",
