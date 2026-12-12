@@ -28,6 +28,9 @@ const AGOTADAS = [99, 100, 102, 96, 97, 101];   // Armiño ×2, Canarias Suave 1
   const one = async (sql, p) => (await root.query(sql, p)).rows[0];
   try {
     await H.seedCatalog(root);
+    const st0 = await one("select auto_fetch, auto_apply from public.supplier_sync_settings");
+    check("al instalar: consulta automática y aplicación automática desactivadas", st0.auto_fetch === false && st0.auto_apply === false, st0);
+    await as("admin", "select public.supplier_update_settings(true, null)");   // para probar la tarea diaria
     const fx = H.supplierPages();
     const base = fx.pages;
 
@@ -41,9 +44,9 @@ const AGOTADAS = [99, 100, 102, 96, 97, 101];   // Armiño ×2, Canarias Suave 1
       const runId = b.val.run_id;
       let r;
       if (cat.complete) {
-        r = await as(who, "select public.supplier_sync_finish($1, $2::jsonb) r", [runId, JSON.stringify({ declared: cat.declared, pages: cat.pages, requests: cat.requests, products: cat.products })]);
+        r = await as("service", "select public.supplier_sync_finish($1, $2::jsonb) r", [runId, JSON.stringify({ declared: cat.declared, pages: cat.pages, requests: cat.requests, products: cat.products })]);
       } else {
-        r = await as(who, "select public.supplier_sync_fail($1, $2, $3::jsonb) r", [runId, cat.error, JSON.stringify({ declared: cat.declared, extracted: cat.products.length, pages: cat.pages, requests: cat.requests, incompleto: true })]);
+        r = await as("service", "select public.supplier_sync_fail($1, $2, $3::jsonb) r", [runId, cat.error, JSON.stringify({ declared: cat.declared, extracted: cat.products.length, pages: cat.pages, requests: cat.requests, incompleto: true })]);
       }
       const run = await one("select * from public.supplier_sync_runs where id = $1", [runId]);
       return { runId, res: r, run, cat, log };
@@ -158,7 +161,10 @@ const AGOTADAS = [99, 100, 102, 96, 97, 101];   // Armiño ×2, Canarias Suave 1
     await ageRuns();
     await as("admin", "select public.supplier_update_settings(null, true)");
     const big = Math.round(supPrice(s1.cat, SP.Y006) * 1.4), drop = Math.round(supPrice(s1.cat, SP.Y007) * 0.7), small = Math.round(supPrice(s1.cat, SP.Y004) * 1.05);
-    pages = pages.map((h) => H.setPrice(H.setPrice(H.setPrice(h, SP.Y006, big), SP.Y007, drop), SP.Y004, small));
+    const spManual = Number((await one("select supplier_product_id from public.supplier_links where variant_id = $1", [H.MANUAL_PRICE_VARIANT])).supplier_product_id);
+    const manualBefore = await current(H.MANUAL_PRICE_VARIANT);
+    const manualNew = Math.round(supPrice(s1.cat, spManual) * 1.05);
+    pages = pages.map((h) => H.setPrice(H.setPrice(H.setPrice(H.setPrice(h, SP.Y006, big), SP.Y007, drop), SP.Y004, small), spManual, manualNew));
     const s4 = await sync(pages);
     const pBig = await pending(V.baldoUru1kg), pDrop = await pending(V.baldoUru500), cSmall = await current(V.serena1kg);
     check("+40 % → pendiente con alerta «variación alta»", pBig && pBig.flags.includes("variacion_alta"));
@@ -169,6 +175,12 @@ const AGOTADAS = [99, 100, 102, 96, 97, 101];   // Armiño ×2, Canarias Suave 1
     const agoStill = await q("select variant_id from public.supplier_price_changes where status = 'pendiente' and 'agotado' = any(flags)");
     check("…las agotadas no se aplicaron solas", agoStill.length === AGOTADAS.length - 1, agoStill);
     check("…ni las de variación alta", (await current(V.baldoUru1kg)).cost !== big && (await current(V.baldoUru500)).cost !== drop);
+    const pManual = await pending(H.MANUAL_PRICE_VARIANT);
+    const manualAfter = await current(H.MANUAL_PRICE_VARIANT);
+    check("…ni las de precio manual (+5 %, solo alerta «precio manual»): quedan pendientes, costo y precio intactos",
+      pManual && pManual.flags.length === 1 && pManual.flags[0] === "precio_manual" && JSON.stringify(manualAfter) === JSON.stringify(manualBefore), { pManual, manualAfter, manualBefore });
+    const autoWithFlags = await one("select count(*)::int n from public.supplier_price_changes where auto_applied and cardinality(flags) > 0");
+    check("…ninguna propuesta con alguna alerta se aplicó automáticamente", autoWithFlags.n === 0);
     check("estadísticas de la ejecución", s4.run.stats.aplicados_auto >= 1 && s4.run.stats.pendientes >= 2, s4.run.stats);
     await as("admin", "select public.supplier_update_settings(null, false)");
 
@@ -328,7 +340,7 @@ const AGOTADAS = [99, 100, 102, 96, 97, 101];   // Armiño ×2, Canarias Suave 1
     check("4 «consultar ahora» a la vez → una sola ejecución", started.length === 1 && begins.filter((b) => b.ok && b.val.skip).length === 3, begins.map((b) => b.val ?? b.message));
     const again = await as("admin", "select public.supplier_sync_begin('manual') r");
     check("mientras corre, otra queda rechazada («en curso»)", again.val.skip === "en_curso");
-    await as("admin", "select public.supplier_sync_fail($1, 'prueba', '{}'::jsonb)", [started[0].val.run_id]);
+    await as("service", "select public.supplier_sync_fail($1, 'prueba', '{}'::jsonb)", [started[0].val.run_id]);
     const soon = await as("admin", "select public.supplier_sync_begin('manual') r");
     check("manual: como mucho una cada 2 minutos", soon.val.skip === "muy_seguido");
     await ageRuns();
@@ -343,7 +355,7 @@ const AGOTADAS = [99, 100, 102, 96, 97, 101];   // Armiño ×2, Canarias Suave 1
     const afterHung = await as("admin", "select public.supplier_sync_begin('manual') r");
     const hungRow = await one("select status from public.supplier_sync_runs where id = $1", [hung.val.run_id]);
     check("una ejecución colgada (> 10 min) se cierra sola y no bloquea", hungRow.status === "error" && afterHung.val.run_id > 0, { hungRow, afterHung: afterHung.val });
-    await as("admin", "select public.supplier_sync_fail($1, 'prueba', '{}'::jsonb)", [afterHung.val.run_id]);
+    await as("service", "select public.supplier_sync_fail($1, 'prueba', '{}'::jsonb)", [afterHung.val.run_id]);
     // Dos admins aprueban lo mismo a la vez.
     await ageRuns();
     pages = pages.map((h) => H.setPrice(h, SP.Y009, Math.round(supPrice(s1.cat, SP.Y009) * 1.03)));
@@ -426,7 +438,7 @@ const AGOTADAS = [99, 100, 102, 96, 97, 101];   // Armiño ×2, Canarias Suave 1
     check("consulta automática desactivada → la tarea diaria no consulta", off.val.skip === "desactivada");
     const manualOk = await as("admin", "select public.supplier_sync_begin('manual') r");
     check("…pero «consultar ahora» sigue funcionando", manualOk.val.run_id > 0);
-    await as("admin", "select public.supplier_sync_fail($1, 'prueba', '{}'::jsonb)", [manualOk.val.run_id]);
+    await as("service", "select public.supplier_sync_fail($1, 'prueba', '{}'::jsonb)", [manualOk.val.run_id]);
     const st = await one("select auto_fetch, auto_apply, updated_by from public.supplier_sync_settings");
     check("la configuración registra quién la cambió", st.auto_fetch === false && st.auto_apply === false && st.updated_by === H.USERS.admin.id);
     const def = (await root.query("select column_default from information_schema.columns where table_name = 'supplier_sync_settings' and column_name = 'auto_apply'")).rows[0];

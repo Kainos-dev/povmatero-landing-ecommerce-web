@@ -55,6 +55,7 @@ async function start({ port = 5180, offline = false, reset = false, dir = path.j
     log("Base existente (tests/pgdata-local-review). Usá --reset para empezar de cero.");
   }
   await db.root.query("insert into public.admin_users (user_id, role) values ($1, 'owner') on conflict do nothing", [H.USERS.admin.id]);
+  await H.setSyncKey(db.root);
 
   const sb = createLocalSupabase({
     conn: db.conn, jwtSecret: KEYS.jwt, anonKey: KEYS.anon, serviceKey: KEYS.service,
@@ -78,8 +79,9 @@ async function start({ port = 5180, offline = false, reset = false, dir = path.j
       }
       // Funciones (mismo código que en Vercel)
       if (url.pathname === "/api/sync-mayorista") {
+        req.body = raw;   // el cuerpo ya se leyó arriba
         return await syncHandler(req, res, {
-          env: { CRON_SECRET: KEYS.cron, SUPABASE_SECRET_KEY: KEYS.service },
+          env: { CRON_SECRET: KEYS.cron, SUPABASE_SECRET_KEY: KEYS.service, SUPPLIER_SYNC_KEY: H.SYNC_KEY },
           supabaseUrl: SB_URL, publishableKey: KEYS.anon, supplierFetch,
         });
       }

@@ -114,9 +114,11 @@ const DIR = path.join(__dirname, `pgdata-browser-${Date.now()}`);
     await page.click(".sync-bulk .btn-primary");
     await page.click("text=Confirmar y aplicar");
     const t3 = await toast();
-    check(`aprobar en conjunto (${label.trim()})`, /38 cambios aplicados/.test(t3), [label, t3]);
+    // 37: los 38 de antes menos Sara Espléndida 1 kg (precio manual: ahora es alerta).
+    check(`aprobar en conjunto (${label.trim()})`, /Aprobar 37 /.test(label) && /37 cambios aplicados/.test(t3), [label, t3]);
     const r83 = (await q("select v.price, c.cost from public.product_variants v join public.variant_costs c on c.variant_id = v.id where v.id = 83"))[0];
-    check("precio manual (Sara Espléndida) en el lote: cambia el costo, el precio sigue $16.400", Number(r83.price) === 16400 && Number(r83.cost) === 15562, r83);
+    check("precio manual (Sara Espléndida) NO entra en «sin alertas»: queda pendiente, costo y precio intactos", Number(r83.price) === 16400 && Number(r83.cost) === 13000
+      && (await q("select count(*)::int n from public.supplier_price_changes where variant_id = 83 and status = 'pendiente'"))[0].n === 1, r83);
     const wrong = await q(`select c.variant_id from public.supplier_price_changes c join public.product_variants v on v.id = c.variant_id
                             join public.variant_costs vc on vc.variant_id = c.variant_id where c.status = 'aplicado' and (vc.cost <> c.new_cost or v.price <> c.new_price)`);
     check("todo lo aplicado coincide con la propuesta", wrong.length === 0, wrong);
@@ -224,7 +226,11 @@ const DIR = path.join(__dirname, `pgdata-browser-${Date.now()}`);
     check("activar aplicación automática pide confirmación y se guarda", /activada/.test(await toast()) && (await q("select auto_apply from public.supplier_sync_settings"))[0].auto_apply === true);
     await page.locator("label", { hasText: "Aplicación automática" }).locator("input").uncheck();
     await toast();
-    await page.locator("label", { hasText: "Consulta automática" }).locator("input").uncheck();
+    const fetchBox = page.locator("label", { hasText: "Consulta automática" }).locator("input");
+    check("la consulta automática empieza apagada", !(await fetchBox.isChecked()));
+    await fetchBox.check();
+    check("activar la consulta automática se guarda", /activada/i.test(await toast()) && (await q("select auto_fetch from public.supplier_sync_settings"))[0].auto_fetch === true);
+    await fetchBox.uncheck();
     await toast();
     const st = (await q("select auto_fetch, auto_apply from public.supplier_sync_settings"))[0];
     check("desactivar consulta y aplicación automáticas", st.auto_fetch === false && st.auto_apply === false, st);
@@ -263,7 +269,7 @@ const DIR = path.join(__dirname, `pgdata-browser-${Date.now()}`);
   } finally {
     await browser.close();
     await srv.close();
-    fs.rmSync(DIR, { recursive: true, force: true });
+    try { fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); } catch { /* Windows: se borra en la próxima */ }
   }
   console.log(`\nCapturas: ${SHOTS}`);
   console.log(`${ok} OK · ${fail} falla(s)`);

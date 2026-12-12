@@ -5,8 +5,8 @@
 //     arma propuestas. No cambia nada en Povmatero.
 //   * APLICAR en Povmatero: supplier_apply_changes cambia costo y precio de
 //     venta de las propuestas que se aprueban (la base verifica conflictos).
-// Las lecturas son solo para admins (RLS). Toda escritura pasa por funciones
-// de la base que registran quién y cuándo.
+// Las lecturas son solo para admins (RLS). Toda escritura pasa por
+// /api/sync-mayorista y por funciones de la base que registran quién y cuándo.
 import { supabase } from "/js/lib/supabaseClient.js";
 import { listYerbas, presentationLabel } from "./yerbas.js";
 
@@ -83,52 +83,55 @@ export async function listSupplierPriceHistory(supplierProductId) {
     .limit(30)).map((r) => ({ ...r, unit_price: num(r.unit_price) }));
 }
 
-// CONSULTAR: corre la lectura del mayorista en el servidor (no cambia precios).
-export async function runSupplierSync() {
+// Toda escritura de esta sección pasa por /api/sync-mayorista (servidor de
+// producción): la base la exige con una clave que solo tiene ese servidor, así
+// que el navegador nunca escribe directo (ni desde Preview).
+async function callServer(payload) {
   guardPreview();
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error("Tu sesión expiró. Volvé a ingresar.");
-  const res = await fetch("/api/sync-mayorista", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  const res = await fetch("/api/sync-mayorista", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
   let body = null;
   try { body = await res.json(); } catch { /* sin cuerpo */ }
-  if (res.status === 403) throw new Error("Solo administradores.");
-  if (!res.ok) throw new Error(body?.error || `El servidor respondió ${res.status}.`);
+  if (!res.ok) throw new Error(body?.error || (res.status === 403 ? "Solo administradores." : `El servidor respondió ${res.status}.`));
   return body;
+}
+const op = async (action, args) => (await callServer({ action, ...args })).data;
+
+// CONSULTAR: corre la lectura del mayorista en el servidor (no cambia precios).
+export async function runSupplierSync() {
+  return callServer({ action: "consultar" });
 }
 
 // APLICAR: formulaIds = propuestas con precio manual en las que elegiste el de la fórmula.
 export async function applyChanges(ids, formulaIds = []) {
-  guardPreview();
-  return check(await supabase.rpc("supplier_apply_changes", { p_ids: ids, p_formula_ids: formulaIds }));
+  return op("aplicar", { ids, formula_ids: formulaIds });
 }
 export async function rejectChanges(ids) {
-  guardPreview();
-  return check(await supabase.rpc("supplier_reject_changes", { p_ids: ids }));
+  return op("descartar", { ids });
 }
 export async function revertChange(id) {
-  guardPreview();
-  return check(await supabase.rpc("supplier_revert_change", { p_id: id }));
+  return op("revertir", { id });
 }
 export async function linkVariant(variantId, supplierProductId) {
-  guardPreview();
-  return check(await supabase.rpc("supplier_link_variant", { p_variant_id: variantId, p_supplier_product_id: supplierProductId }));
+  return op("vincular", { variant_id: variantId, supplier_product_id: supplierProductId });
 }
 export async function excludeVariant(variantId, note) {
-  guardPreview();
-  return check(await supabase.rpc("supplier_exclude_variant", { p_variant_id: variantId, p_note: note ?? null }));
+  return op("excluir", { variant_id: variantId, note: note ?? null });
 }
 export async function unlinkVariant(variantId) {
-  guardPreview();
-  return check(await supabase.rpc("supplier_unlink_variant", { p_variant_id: variantId }));
+  return op("desvincular", { variant_id: variantId });
 }
 export async function setProductIgnored(id, ignored) {
-  guardPreview();
-  return check(await supabase.rpc("supplier_set_product_ignored", { p_id: id, p_ignored: ignored }));
+  return op("ignorar", { id, ignored });
 }
 export async function updateSettings({ autoFetch = null, autoApply = null }) {
-  guardPreview();
-  return check(await supabase.rpc("supplier_update_settings", { p_auto_fetch: autoFetch, p_auto_apply: autoApply }));
+  return op("configurar", { auto_fetch: autoFetch, auto_apply: autoApply });
 }
 
 // ---------- Ayudas para sugerir vinculaciones (sin vincular nada solo) ----------

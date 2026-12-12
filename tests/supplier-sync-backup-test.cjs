@@ -37,14 +37,22 @@ const queries = VERIFY.split(/\n(?=-- \d\.)/).filter((b) => /^-- \d\./.test(b)).
     check("respaldo: repetirlo no pisa el anterior", /Ya existe un respaldo/.test(again ?? ""), again);
 
     await db.root.query(read("supabase/migrations/20261118000000_supplier_sync.sql"));
+    const st = (await q("select auto_fetch, auto_apply from public.supplier_sync_settings"))[0];
+    check("después de migrar: consulta y aplicación automáticas apagadas", st.auto_fetch === false && st.auto_apply === false, st);
+    const noKey = await db.as("admin", "select public.supplier_update_settings(true, null)", [], { key: null });
+    check("sin la clave del servidor cargada, nada se puede escribir", !noKey.ok && /servidor del sitio publicado/.test(noKey.message), noKey.message);
     await db.root.query(read("supabase/imports/20261118_vinculaciones_mayorista.sql"));
+    // Clave del servidor: el SQL que se corre en producción (la clave va a Vercel).
+    const KEY = (await q(read("supabase/setup/20261118_clave_servidor_sincronizacion.sql")))[0].copiar_en_vercel_supplier_sync_key;
+    check("clave del servidor generada", /^[0-9a-f]{96}$/.test(KEY));
     const fx = H.supplierPages();
     const cat = await fetchCatalog({ fetchImpl: H.supplierFetch({ pages: fx.pages, robots: fx.robots }), sleep: async () => {} });
-    const b = await db.as("service", "select public.supplier_sync_begin('cron') r");
-    await db.as("service", "select public.supplier_sync_finish($1, $2::jsonb) r", [b.val.run_id, JSON.stringify({ declared: cat.declared, products: cat.products })]);
-    const clean = (await q(`select id from public.supplier_price_changes where status = 'pendiente'
-                             and not (flags && array['variacion_alta','agotado','sin_costo_anterior']::text[])`)).map((r) => Number(r.id));
-    const ap = await db.as("admin", "select public.supplier_apply_changes($1::bigint[], '{}') r", [clean]);
+    // «Consultar precios ahora»: el admin inicia (por el servidor), el servidor entrega el catálogo.
+    const b = await db.as("admin", "select public.supplier_sync_begin('manual') r", [], { key: KEY });
+    const fin = await db.as("service", "select public.supplier_sync_finish($1, $2::jsonb) r", [b.val?.run_id, JSON.stringify({ declared: cat.declared, products: cat.products })], { key: KEY });
+    check("consulta manual registrada con la clave generada", b.ok && fin.ok && fin.val.status === "ok", [b.message, fin.message]);
+    const clean = (await q(`select id from public.supplier_price_changes where status = 'pendiente' and cardinality(flags) = 0`)).map((r) => Number(r.id));
+    const ap = await db.as("admin", "select public.supplier_apply_changes($1::bigint[], '{}') r", [clean], { key: KEY });
     check(`se aplican los ${clean.length} sin alertas`, ap.ok, ap.message);
 
     // Simula ventas normales durante el día: el control 6 las lista, no son errores.

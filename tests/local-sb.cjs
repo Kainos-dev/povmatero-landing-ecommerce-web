@@ -195,13 +195,15 @@ function createLocalSupabase({ conn, jwtSecret, anonKey, serviceKey, users, pass
     return fields;   // ninguna tabla del panel pasa de 45 columnas
   }
 
-  async function withRole(claims, fn) {
+  async function withRole(claims, fn, headers = {}) {
     const client = await conn();
     try {
       await client.query("begin");
       await catalog(client);
       await client.query(`set local role ${claims.role === "service_role" ? "service_role" : claims.role === "authenticated" ? "authenticated" : "anon"}`);
       await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+      // Como PostgREST: los encabezados de la petición (nombres en minúscula).
+      await client.query("select set_config('request.headers', $1, true)", [JSON.stringify(headers)]);
       const r = await fn(client);
       await client.query("commit");
       return r;
@@ -342,7 +344,7 @@ function createLocalSupabase({ conn, jwtSecret, anonKey, serviceKey, users, pass
         }
         return { status, json: req.method === "HEAD" ? null : rows, headers };
       }
-    });
+    }, Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), String(v)])));
   }
 
   // ---------- auth ----------

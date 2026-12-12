@@ -24,9 +24,10 @@ const FLAG = {
   variacion_alta: ["Variación mayor al 25 %", "sync-flag sync-flag-red"],
   agotado: ["Agotada en el mayorista", "sync-flag sync-flag-yellow"],
   sin_costo_anterior: ["Sin costo anterior", "sync-flag sync-flag-yellow"],
-  precio_manual: ["Precio manual: se respeta", "chip-general"],
+  precio_manual: ["Precio manual: se respeta", "sync-flag sync-flag-yellow"],
 };
-const BLOCKING = ["variacion_alta", "agotado", "sin_costo_anterior"];
+// Cualquier alerta (precio manual incluido) deja la propuesta para revisión.
+const BLOCKING = ["variacion_alta", "agotado", "sin_costo_anterior", "precio_manual"];
 const RUN_STATUS = {
   ok: ["Completa", "badge-ok"],
   incompleto: ["Incompleta · no se cambió nada", "badge-warn"],
@@ -163,8 +164,8 @@ export async function renderSupplierSync(view, query = {}) {
       h("p", {}, h("strong", {}, "¿Activar la aplicación automática de precios?")),
       h("ul", { class: "change-list" },
         h("li", {}, "Después de cada consulta completa (la diaria entre las 8:00 y las 9:00, o «Consultar precios ahora») se cambian solos el costo y el precio de venta de las yerbas vinculadas cuyo cambio NO tiene alertas."),
-        h("li", {}, "Precio de venta = costo × 1,20 redondeado hacia arriba a $50. Las presentaciones con precio manual solo actualizan el costo."),
-        h("li", {}, "Siempre quedan para tu revisión: variaciones mayores al 25 %, yerbas agotadas en el mayorista, presentaciones sin costo anterior y lo que se editó a mano después de la consulta."),
+        h("li", {}, "Precio de venta = costo × 1,20 redondeado hacia arriba a $50."),
+        h("li", {}, "Siempre quedan para tu revisión: variaciones mayores al 25 %, yerbas agotadas en el mayorista, presentaciones sin costo anterior, presentaciones con precio manual y lo que se editó a mano después de la consulta."),
         h("li", {}, "Si la consulta queda incompleta o falla, no se cambia nada. Nunca se tocan stock, nombres, imágenes, descripciones, mates ni accesorios."),
         h("li", {}, "Cada cambio queda en Historial y se puede revertir. Podés desactivarla cuando quieras desde esta misma casilla.")),
       h("div", { class: "actions" },

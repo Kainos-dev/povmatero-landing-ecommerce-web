@@ -33,9 +33,9 @@ drop function if exists private.supplier_apply_many(bigint[], bigint[], boolean)
 drop function if exists private.supplier_apply_one(bigint, boolean, boolean);
 drop function if exists private.supplier_build_changes(bigint, bigint);
 drop function if exists private.is_yerba_variant(bigint);
-drop function if exists private.supplier_caller_ok();
-drop function if exists private.supplier_block_preview();
-drop function if exists private.supplier_from_preview();
+drop function if exists private.supplier_require_server();
+drop function if exists private.supplier_server_ok();
+drop function if exists private.supplier_is_service();
 drop function if exists private.yerba_price(numeric);
 
 drop table if exists public.supplier_price_changes;
@@ -44,6 +44,7 @@ drop table if exists public.supplier_price_history;
 drop table if exists public.supplier_products;
 drop table if exists public.supplier_sync_runs;
 drop table if exists public.supplier_sync_settings;
+drop table if exists private.supplier_server_key;
 
 commit;
 
@@ -54,10 +55,13 @@ select c.relname from pg_class c
    and c.relname in ('supplier_sync_settings', 'supplier_sync_runs', 'supplier_products',
                      'supplier_price_history', 'supplier_links', 'supplier_price_changes')
 union all
+select 'private.' || c.relname from pg_class c
+ where c.relnamespace = 'private'::regnamespace and c.relname = 'supplier_server_key'
+union all
 select p.proname from pg_proc p
  where p.pronamespace in ('public'::regnamespace, 'private'::regnamespace)
    and (p.proname like 'supplier\_sync\_%' or p.proname like 'supplier\_apply\_%'
-        or p.proname in ('yerba_price', 'is_yerba_variant', 'supplier_caller_ok', 'supplier_from_preview', 'supplier_block_preview', 'supplier_build_changes',
+        or p.proname in ('yerba_price', 'is_yerba_variant', 'supplier_is_service', 'supplier_server_ok', 'supplier_require_server', 'supplier_build_changes',
                          'supplier_reject_changes', 'supplier_revert_change', 'supplier_link_variant',
                          'supplier_exclude_variant', 'supplier_unlink_variant', 'supplier_set_product_ignored',
                          'supplier_update_settings'));

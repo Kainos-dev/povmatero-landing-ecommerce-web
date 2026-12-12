@@ -51,7 +51,7 @@ const check = (n, c, d = "") => { c ? ok++ : fail++; console.log(`${c ? "OK   " 
       const rows = page.locator(".sync-table tbody tr");
       const total = await rows.count();
       // Lo esperado sale de la base (no de números fijos).
-      const exp = (await srv.db.root.query(`select count(*) filter (where flags && array['variacion_alta','agotado','sin_costo_anterior']::text[])::int alertas,
+      const exp = (await srv.db.root.query(`select count(*) filter (where cardinality(flags) > 0)::int alertas,
         count(*) filter (where 'agotado' = any(flags))::int agotadas from public.supplier_price_changes where status = 'pendiente'`)).rows[0];
       check(`${device}: última consulta al mayorista visible y separada`, /Última consulta al mayorista:/.test(await page.locator("#sync-consult").locator("..").textContent()));
 
@@ -72,7 +72,7 @@ const check = (n, c, d = "") => { c ? ok++ : fail++; console.log(`${c ? "OK   " 
       check(`${device}: agotadas con etiqueta amarilla (${exp.agotadas})`, yellow === exp.agotadas && yellow > 0, [yellow, exp]);
       const yColor = await page.evaluate(() => getComputedStyle(document.querySelector(".sync-flag-yellow")).backgroundColor);
       check(`${device}: amarillo real`, yColor === "rgb(255, 250, 235)", yColor);
-      check(`${device}: precio manual sigue en gris (no es alerta)`, await page.locator(".sync-table .chip-general", { hasText: "Precio manual" }).count() >= 1);
+      check(`${device}: precio manual con etiqueta amarilla (es alerta: queda para revisión)`, await page.locator(".sync-table .sync-flag-yellow", { hasText: "Precio manual" }).count() >= 1);
 
       // Buscador y filtros
       const visible = () => page.locator(".sync-table tbody tr:not([hidden])").count();
@@ -131,7 +131,7 @@ const check = (n, c, d = "") => { c ? ok++ : fail++; console.log(`${c ? "OK   " 
         await page.locator("label", { hasText: "Aplicación automática" }).locator("input").click();
         const box = await page.locator(".confirm-box").textContent();
         check("confirmación: explica qué se aplica, qué queda pendiente, que no toca stock y cómo revertir",
-          /¿Activar la aplicación automática/.test(box) && /× 1,20/.test(box) && /mayores al 25 %/.test(box) && /agotadas/.test(box) && /stock/.test(box) && /revertir/.test(box), box);
+          /¿Activar la aplicación automática/.test(box) && /× 1,20/.test(box) && /mayores al 25 %/.test(box) && /agotadas/.test(box) && /precio manual/.test(box) && !/solo actualizan el costo/.test(box) && /stock/.test(box) && /revertir/.test(box), box);
         check("confirmación: hasta confirmar sigue apagada", (await srv.db.root.query("select auto_apply from public.supplier_sync_settings")).rows[0].auto_apply === false);
         await page.screenshot({ path: path.join(SHOTS, "escritorio-confirmacion.png"), fullPage: false });
         await page.click(".confirm-box button:has-text(\"Cancelar\")");

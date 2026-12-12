@@ -85,6 +85,7 @@ const itemOf = (html, id) => parsePage(html).items.find((x) => x.id === id);
   const db = await H.startDb({ port: 54356 });
   try {
     await H.seedCatalog(db.root);
+    await db.root.query("update public.supplier_sync_settings set auto_fetch = true");
     const pages = fx.pages.slice();
     pages[pi] = H.setPaymentDiscount(H.setDiscount(base, Y002, { price: 4780, compareAt: 4980 }), Y002, 4300);
     const cat = await fetchCatalog({ fetchImpl: H.supplierFetch({ pages, robots: fx.robots }), sleep: async () => {} });

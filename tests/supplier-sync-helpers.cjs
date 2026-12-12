@@ -105,6 +105,14 @@ function loadPanelYerbaPrice() {
   ].join("\n"))();
 }
 
+// ---------- Clave del servidor (SUPPLIER_SYNC_KEY) de prueba ----------
+// En producción la genera supabase/setup/20261118_clave_servidor_sincronizacion.sql.
+const SYNC_KEY = "clave-de-prueba-del-servidor-local-" + "0123456789abcdef".repeat(4);
+async function setSyncKey(root, key = SYNC_KEY) {
+  await root.query(`insert into private.supplier_server_key (id, key_hash) values (true, sha256(convert_to($1, 'UTF8')))
+                    on conflict (id) do update set key_hash = excluded.key_hash`, [key]);
+}
+
 // ---------- Postgres embebido con todas las migraciones ----------
 const STUB = fs.readFileSync(path.join(__dirname, "db-test.cjs"), "utf8").match(/const STUB = `([\s\S]*?)`;/)[1];
 
@@ -125,8 +133,11 @@ async function startDb({ port = 54340, dir = path.join(__dirname, `pgdata-suppli
       catch (e) { throw new Error(`Migración ${f}: ${e.message}`); }
     }
   }
+  if (fresh) await setSyncKey(root);
   // Ejecuta como postgres, service_role, admin o un cliente (RLS real).
-  async function as(user, sql, params) {
+  // Por defecto la llamada trae la clave del servidor (como /api/sync-mayorista);
+  // { key: false } o { key: "otra" } simulan al navegador / Preview.
+  async function as(user, sql, params, { key = SYNC_KEY, headers = {} } = {}) {
     const c = await conn();
     try {
       await c.query("begin");
@@ -139,6 +150,11 @@ async function startDb({ port = 54340, dir = path.join(__dirname, `pgdata-suppli
       } else if (user !== "postgres") {
         await c.query("set local role authenticated");
         await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: USERS[user].id, role: "authenticated" })]);
+      }
+      if (user !== "postgres") {
+        const h = { ...headers };
+        if (key) h["x-povmatero-sync-key"] = key;
+        await c.query("select set_config('request.headers', $1, true)", [JSON.stringify(h)]);
       }
       const r = await c.query(sql, params);
       await c.query("commit");
@@ -196,5 +212,5 @@ async function seedCatalog(root) {
 
 module.exports = {
   ROOT, USERS, supplierPages, supplierFetch, setPrice, setDiscount, setPaymentDiscount, arsText, setAvailable, removeProduct, setDeclared, addProduct,
-  loadPanelYerbaPrice, startDb, seedCatalog, MANUAL_PRICE_VARIANT, NO_COST_VARIANT, MATE_VARIANT,
+  loadPanelYerbaPrice, startDb, SYNC_KEY, setSyncKey, seedCatalog, MANUAL_PRICE_VARIANT, NO_COST_VARIANT, MATE_VARIANT,
 };

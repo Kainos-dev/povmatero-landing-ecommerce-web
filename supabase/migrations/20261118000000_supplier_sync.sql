@@ -22,14 +22,31 @@
 --     la consulta, no se toca nada y queda marcado.
 --   * Catálogo incompleto o con errores → no cambia nada (ni la foto).
 --   * Producto vinculado que desaparece → se conserva el precio; alerta.
---   * Variación de costo > 25 %, agotado o sin costo anterior → requiere
---     aprobación manual aunque la aplicación automática esté activada.
+--   * Variación de costo > 25 %, agotado, sin costo anterior o precio manual →
+--     requiere aprobación manual aunque la aplicación automática esté activada
+--     (la automática solo toma propuestas SIN ninguna alerta).
+--   * Al aplicar se vuelve a verificar que la vinculación siga vigente, sea al
+--     mismo producto del mayorista y la presentación no esté excluida.
+--   * La consulta y la aplicación automáticas se instalan DESACTIVADAS.
 --   * Nunca toca stock, nombres, imágenes ni descripciones. Solo variantes de
 --     la categoría «yerbas».
 --
--- Seguridad: todas las tablas son solo de lectura para admins (RLS). Toda
--- escritura pasa por funciones SECURITY DEFINER que verifican el admin (o la
--- clave secreta del servidor para la tarea programada). anon no ve nada.
+-- Seguridad: todas las tablas son solo de lectura para admins (RLS); anon no
+-- ve nada. Toda escritura pasa por funciones SECURITY DEFINER que exigen:
+--   * la CLAVE DEL SERVIDOR (encabezado x-povmatero-sync-key, cuyo hash está en
+--     private.supplier_server_key). Solo la tiene /api/sync-mayorista en el
+--     despliegue de PRODUCCIÓN (variable SUPPLIER_SYNC_KEY de Vercel, solo
+--     Production). El navegador, Preview y cualquier otro cliente no la tienen:
+--     no pueden consultar, aprobar, revertir, vincular ni configurar nada, aunque
+--     usen la sesión de un admin o la clave secreta de Supabase. Sin clave
+--     cargada, todo queda bloqueado.
+--   * y además: un admin (operaciones del panel, con su sesión) o service_role
+--     (tarea diaria). Recibir el catálogo (supplier_sync_finish / _fail) es
+--     SOLO del servidor (service_role + clave): un admin no puede mandar precios
+--     del mayorista inventados.
+--   * Todas toman el mismo candado (pg_advisory_xact_lock): consultar, aplicar,
+--     descartar, revertir, vincular, excluir, desvincular y configurar nunca
+--     corren a la vez.
 --
 -- Independiente de las migraciones 20261114–20261117 (no usa nada de ellas).
 -- =====================================================================
@@ -51,26 +68,30 @@ as $$
   select (ceil((round(p_cost * 100) * 12) / 50000.0) * 50)::numeric(12, 2);
 $$;
 
--- ¿Lo llama un admin o el servidor (clave secreta → rol service_role)?
-create or replace function private.supplier_caller_ok()
+-- ¿Lo llama el servidor con la clave secreta de Supabase (rol service_role)?
+create or replace function private.supplier_is_service()
 returns boolean
 language sql
 stable
-security definer
 set search_path = ''
 as $$
-  select coalesce((select auth.jwt() ->> 'role'), '') = 'service_role'
-      or private.is_admin();
+  select coalesce((select auth.jwt() ->> 'role'), '') = 'service_role';
 $$;
 
--- Preview de Vercel usa la MISMA base que producción. Toda operación de esta
--- sección que escribe (consultar, aprobar, descartar, revertir, vincular,
--- configurar) se rechaza si la pide una página abierta en un *.vercel.app que no
--- sea el de producción. El encabezado Origin lo pone el navegador (una página
--- no puede cambiarlo) y PostgREST lo pasa en request.headers. Las llamadas sin
--- Origin (tarea diaria desde el servidor de Vercel, SQL Editor) no se afectan;
--- /api/sync-mayorista además se niega a correr fuera de producción (VERCEL_ENV).
-create or replace function private.supplier_from_preview()
+-- Clave del servidor de PRODUCCIÓN. Se guarda solo su hash (SHA-256); la clave
+-- vive únicamente en Vercel (SUPPLIER_SYNC_KEY, entorno Production). Preview usa
+-- la MISMA base que producción: sin esta clave no puede escribir nada de esta
+-- sección. Se carga (o se rota) con supabase/setup/20261118_clave_servidor_sincronizacion.sql.
+create table if not exists private.supplier_server_key (
+  id          boolean primary key default true check (id),
+  key_hash    bytea not null check (length(key_hash) = 32),
+  created_at  timestamptz not null default now()
+);
+revoke all on private.supplier_server_key from public, anon, authenticated, service_role;
+
+-- ¿La llamada trae la clave del servidor? PostgREST pasa los encabezados de la
+-- petición en request.headers (nombres en minúscula).
+create or replace function private.supplier_server_ok()
 returns boolean
 language sql
 stable
@@ -78,17 +99,15 @@ security definer
 set search_path = ''
 as $$
   with h as (
-    select lower(coalesce(
-             nullif(current_setting('request.headers', true), '')::json ->> 'origin',
-             nullif(current_setting('request.headers', true), '')::json ->> 'referer',
-             '')) as o
+    select coalesce(nullif(current_setting('request.headers', true), '')::json ->> 'x-povmatero-sync-key', '') as k
   )
-  select o ~ '^https://[a-z0-9.-]+\.vercel\.app(/|$)'
-     and o !~ '^https://povmatero-landing-ecommerce-web\.vercel\.app(/|$)'
-    from h;
+  select exists (
+    select 1 from private.supplier_server_key s, h
+     where char_length(h.k) >= 32 and s.key_hash = sha256(convert_to(h.k, 'UTF8'))
+  );
 $$;
 
-create or replace function private.supplier_block_preview()
+create or replace function private.supplier_require_server()
 returns void
 language plpgsql
 stable
@@ -96,8 +115,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if private.supplier_from_preview() then
-    raise exception 'Vista previa (Preview): la sincronización y los cambios de precios solo se hacen desde el sitio publicado.'
+  if not private.supplier_server_ok() then
+    raise exception 'Esta operación solo la hace el servidor del sitio publicado (producción).'
       using errcode = '42501';
   end if;
 end;
@@ -109,7 +128,7 @@ $$;
 -- 2.1 Configuración (una sola fila)
 create table if not exists public.supplier_sync_settings (
   id          boolean primary key default true check (id),
-  auto_fetch  boolean not null default true,    -- la tarea diaria consulta al mayorista
+  auto_fetch  boolean not null default false,   -- la tarea diaria consulta al mayorista (se activa en el panel)
   auto_apply  boolean not null default false,   -- aplicar sin revisión (solo cambios sin alertas)
   updated_at  timestamptz not null default now(),
   updated_by  uuid references auth.users (id) on delete set null
@@ -224,6 +243,11 @@ revoke all on public.supplier_sync_settings, public.supplier_sync_runs, public.s
 grant select on public.supplier_sync_settings, public.supplier_sync_runs, public.supplier_products,
                 public.supplier_price_history, public.supplier_links, public.supplier_price_changes
   to authenticated;
+-- La clave secreta de Supabase tampoco escribe directo en estas tablas: solo a
+-- través de las funciones (que además exigen la clave del servidor).
+revoke all on public.supplier_sync_settings, public.supplier_sync_runs, public.supplier_products,
+              public.supplier_price_history, public.supplier_links, public.supplier_price_changes
+  from service_role;
 
 alter table public.supplier_sync_settings  enable row level security;
 alter table public.supplier_sync_runs      enable row level security;
@@ -367,6 +391,9 @@ set search_path = ''
 as $$
 declare
   ch          public.supplier_price_changes%rowtype;
+  v_link      public.supplier_links%rowtype;
+  v_sp        public.supplier_products%rowtype;
+  v_stale     text;
   v_cur_price numeric;
   v_cur_cost  numeric;
   v_new_price numeric;
@@ -381,6 +408,33 @@ begin
   if not private.is_yerba_variant(ch.variant_id) then
     update public.supplier_price_changes set status = 'rechazado', detail = 'No es una presentación de yerba.' where id = p_id;
     return jsonb_build_object('id', p_id, 'result', 'rechazado', 'detail', 'No es una presentación de yerba.');
+  end if;
+  -- Aplicación automática: solo propuestas SIN ninguna alerta (precio manual incluido).
+  if p_auto and cardinality(ch.flags) > 0 then
+    return jsonb_build_object('id', p_id, 'result', 'omitido', 'detail', 'Tiene alertas: requiere aprobación manual.');
+  end if;
+
+  -- La vinculación tiene que seguir vigente, apuntar al MISMO producto del
+  -- mayorista de la propuesta y no estar excluida; y ese producto tiene que
+  -- seguir publicado con el mismo precio. Si no, la propuesta ya no vale.
+  select * into v_link from public.supplier_links where variant_id = ch.variant_id for update;
+  if not found then
+    v_stale := 'Se quitó la vinculación.';
+  elsif v_link.mode <> 'sync' then
+    v_stale := 'La presentación se excluyó de la sincronización.';
+  elsif ch.supplier_product_id is null or v_link.supplier_product_id is distinct from ch.supplier_product_id then
+    v_stale := 'Cambió la vinculación.';
+  else
+    select * into v_sp from public.supplier_products where id = ch.supplier_product_id;
+    if not found or v_sp.missing_since is not null then
+      v_stale := 'El producto ya no aparece en el mayorista.';
+    elsif v_sp.unit_price is distinct from ch.new_cost then
+      v_stale := 'El precio del mayorista cambió después de la propuesta: volvé a consultar.';
+    end if;
+  end if;
+  if v_stale is not null then
+    update public.supplier_price_changes set status = 'reemplazado', detail = v_stale where id = p_id;
+    return jsonb_build_object('id', p_id, 'result', 'reemplazado', 'detail', v_stale);
   end if;
 
   -- Bloquear la presentación y leer los valores actuales.
@@ -446,9 +500,9 @@ end;
 $$;
 
 revoke all on function private.yerba_price(numeric)                         from public, anon, authenticated;
-revoke all on function private.supplier_caller_ok()                         from public, anon, authenticated;
-revoke all on function private.supplier_from_preview()                      from public, anon, authenticated;
-revoke all on function private.supplier_block_preview()                     from public, anon, authenticated;
+revoke all on function private.supplier_is_service()                        from public, anon, authenticated;
+revoke all on function private.supplier_server_ok()                         from public, anon, authenticated;
+revoke all on function private.supplier_require_server()                    from public, anon, authenticated;
 revoke all on function private.is_yerba_variant(bigint)                     from public, anon, authenticated;
 revoke all on function private.supplier_build_changes(bigint, bigint)       from public, anon, authenticated;
 revoke all on function private.supplier_apply_one(bigint, boolean, boolean) from public, anon, authenticated;
@@ -467,13 +521,14 @@ as $$
 declare
   v_settings public.supplier_sync_settings%rowtype;
   v_run      bigint;
-  v_service  boolean := coalesce((select auth.jwt() ->> 'role'), '') = 'service_role';
+  v_service  boolean := private.supplier_is_service();
 begin
-  if not private.supplier_caller_ok() then
+  -- Manual: un admin con su sesión, a través del servidor. Programada: el servidor.
+  if not (v_service or private.is_admin()) then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
-  if p_trigger not in ('cron', 'manual') or (p_trigger = 'cron' and not v_service) then
+  perform private.supplier_require_server();
+  if p_trigger is null or p_trigger not in ('cron', 'manual') or (p_trigger = 'cron' and not v_service) then
     raise exception 'Origen inválido.' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
@@ -521,10 +576,12 @@ security definer
 set search_path = ''
 as $$
 begin
-  if not private.supplier_caller_ok() then
-    raise exception 'Solo administradores.' using errcode = '42501';
+  -- Solo el servidor (clave secreta de Supabase + clave del servidor).
+  if not private.supplier_is_service() then
+    raise exception 'Solo el servidor puede registrar consultas.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   update public.supplier_sync_runs
      set status = case when coalesce((p_stats ->> 'incompleto')::boolean, false) then 'incompleto' else 'error' end,
          finished_at = now(),
@@ -563,10 +620,12 @@ declare
   v_auto      boolean;
   v_ids       bigint[];
 begin
-  if not private.supplier_caller_ok() then
-    raise exception 'Solo administradores.' using errcode = '42501';
+  -- Recibir el catálogo es SOLO del servidor: el panel (aun con sesión de admin)
+  -- no puede mandar precios del mayorista.
+  if not private.supplier_is_service() then
+    raise exception 'Solo el servidor puede registrar consultas.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
   perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   select * into v_run from public.supplier_sync_runs where id = p_run_id for update;
   if not found or v_run.status <> 'running' then
@@ -648,13 +707,14 @@ begin
   -- Propuestas.
   v_pending := private.supplier_build_changes(p_run_id, null);
 
-  -- Aplicación automática (si está activada): solo las que no tienen alertas que bloquean.
+  -- Aplicación automática (si está activada): solo las que no tienen NINGUNA
+  -- alerta (variación > 25 %, agotado, sin costo anterior ni precio manual).
   select auto_apply into v_auto from public.supplier_sync_settings where id;
   if coalesce(v_auto, false) then
     select array_agg(id order by id) into v_ids
       from public.supplier_price_changes
      where status = 'pendiente' and run_id = p_run_id
-       and not (flags && array['variacion_alta', 'agotado', 'sin_costo_anterior']);
+       and cardinality(flags) = 0;
     v_applied := private.supplier_apply_many(coalesce(v_ids, '{}'), '{}', true);
   end if;
 
@@ -700,11 +760,12 @@ begin
   if not private.is_admin() then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  -- Un solo candado para todas las escrituras de esta sección.
+  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   if coalesce(array_length(p_ids, 1), 0) > 500 then
     raise exception 'Demasiados cambios de una vez.' using errcode = '22023';
   end if;
-  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   return private.supplier_apply_many(p_ids, p_formula_ids, false);
 end;
 $$;
@@ -722,7 +783,9 @@ begin
   if not private.is_admin() then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  -- Un solo candado para todas las escrituras de esta sección.
+  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   update public.supplier_price_changes
      set status = 'rechazado', decided_at = now(), decided_by = (select auth.uid())
    where id = any(coalesce(p_ids, '{}')) and status = 'pendiente';
@@ -746,7 +809,8 @@ begin
   if not private.is_admin() then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  -- Un solo candado para todas las escrituras de esta sección.
   perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   select * into ch from public.supplier_price_changes where id = p_id for update;
   if not found or ch.status <> 'aplicado' then
@@ -795,7 +859,9 @@ begin
   if not private.is_admin() then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  -- Un solo candado para todas las escrituras de esta sección.
+  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   if not private.is_yerba_variant(p_variant_id) then
     raise exception 'Solo se pueden vincular presentaciones de yerba.' using errcode = '22023';
   end if;
@@ -810,7 +876,6 @@ begin
                                                  and mode = 'sync' and variant_id <> p_variant_id) then
     raise exception 'Ese producto del mayorista ya está vinculado a otra presentación.';
   end if;
-  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
 
   insert into public.supplier_links (variant_id, supplier_product_id, mode, created_by, updated_by)
   values (p_variant_id, p_supplier_product_id, 'sync', (select auth.uid()), (select auth.uid()))
@@ -838,7 +903,9 @@ begin
   if not private.is_admin() then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  -- Un solo candado para todas las escrituras de esta sección.
+  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   if not private.is_yerba_variant(p_variant_id) then
     raise exception 'Solo presentaciones de yerba.' using errcode = '22023';
   end if;
@@ -864,7 +931,9 @@ begin
   if not private.is_admin() then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  -- Un solo candado para todas las escrituras de esta sección.
+  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   delete from public.supplier_links where variant_id = p_variant_id;
   update public.supplier_price_changes
      set status = 'reemplazado', detail = 'Se quitó la vinculación.'
@@ -883,7 +952,9 @@ begin
   if not private.is_admin() then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  -- Un solo candado para todas las escrituras de esta sección.
+  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   if p_ignored and exists (select 1 from public.supplier_links where supplier_product_id = p_id and mode = 'sync') then
     raise exception 'Está vinculado: quitá la vinculación primero.' using errcode = '22023';
   end if;
@@ -902,7 +973,9 @@ begin
   if not private.is_admin() then
     raise exception 'Solo administradores.' using errcode = '42501';
   end if;
-  perform private.supplier_block_preview();
+  perform private.supplier_require_server();
+  -- Un solo candado para todas las escrituras de esta sección.
+  perform pg_advisory_xact_lock(hashtext('povmatero.supplier_sync'));
   update public.supplier_sync_settings
      set auto_fetch = coalesce(p_auto_fetch, auto_fetch),
          auto_apply = coalesce(p_auto_apply, auto_apply),
@@ -911,8 +984,10 @@ begin
 end;
 $$;
 
--- Permisos de las RPC: nada para anon; authenticated (la función verifica admin);
--- service_role para la tarea programada.
+-- Permisos de las RPC: nada para anon. Todas exigen además la clave del servidor.
+--   * supplier_sync_finish / _fail (recibir el catálogo): SOLO service_role.
+--   * supplier_sync_begin: service_role (tarea diaria) o admin (consulta manual).
+--   * El resto: authenticated (la función verifica admin).
 revoke all on function public.supplier_sync_begin(text)                      from public, anon, authenticated;
 revoke all on function public.supplier_sync_fail(bigint, text, jsonb)        from public, anon, authenticated;
 revoke all on function public.supplier_sync_finish(bigint, jsonb)            from public, anon, authenticated;
@@ -926,8 +1001,8 @@ revoke all on function public.supplier_set_product_ignored(bigint, boolean)  fro
 revoke all on function public.supplier_update_settings(boolean, boolean)     from public, anon, authenticated;
 
 grant execute on function public.supplier_sync_begin(text)                   to authenticated, service_role;
-grant execute on function public.supplier_sync_fail(bigint, text, jsonb)     to authenticated, service_role;
-grant execute on function public.supplier_sync_finish(bigint, jsonb)         to authenticated, service_role;
+grant execute on function public.supplier_sync_fail(bigint, text, jsonb)     to service_role;
+grant execute on function public.supplier_sync_finish(bigint, jsonb)         to service_role;
 grant execute on function public.supplier_apply_changes(bigint[], bigint[])  to authenticated;
 grant execute on function public.supplier_reject_changes(bigint[])           to authenticated;
 grant execute on function public.supplier_revert_change(bigint)              to authenticated;

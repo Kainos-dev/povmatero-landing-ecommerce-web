@@ -22,7 +22,8 @@ select count(*) as presentaciones,
   from public.product_variants v
   left join public.variant_costs c on c.variant_id = v.id;
 
--- B. DESPUÉS de aplicar migración + vinculaciones: todas las columnas true.
+-- B. DESPUÉS de aplicar migración + vinculaciones + clave del servidor
+--    (supabase/setup/20261118_clave_servidor_sincronizacion.sql): todas las columnas true.
 select
   (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relname in
      ('supplier_sync_settings', 'supplier_sync_runs', 'supplier_products',
@@ -36,9 +37,17 @@ select
   not has_function_privilege('anon', 'public.supplier_apply_changes(bigint[], bigint[])', 'execute')  as anonimos_no_aplican,
   not has_function_privilege('authenticated', 'private.supplier_apply_one(bigint, boolean, boolean)', 'execute') as internas_privadas,
   (select auto_apply = false from public.supplier_sync_settings)                           as aplicacion_automatica_apagada,
+  (select auto_fetch = false from public.supplier_sync_settings)                           as consulta_automatica_apagada,
   has_function_privilege('service_role', 'public.supplier_sync_begin(text)', 'execute')
     and has_function_privilege('service_role', 'public.supplier_sync_finish(bigint, jsonb)', 'execute')
     and has_function_privilege('service_role', 'public.supplier_sync_fail(bigint, text, jsonb)', 'execute') as tarea_diaria_puede_registrar,
+  not has_function_privilege('authenticated', 'public.supplier_sync_finish(bigint, jsonb)', 'execute')
+    and not has_function_privilege('authenticated', 'public.supplier_sync_fail(bigint, text, jsonb)', 'execute') as catalogo_solo_del_servidor,
+  not has_table_privilege('service_role', 'public.supplier_price_changes', 'insert, update, delete')
+    and not has_table_privilege('service_role', 'public.supplier_links', 'insert, update, delete')    as clave_secreta_sin_escritura_directa,
+  (select count(*) from private.supplier_server_key where length(key_hash) = 32) = 1       as clave_del_servidor_cargada,
+  not has_table_privilege('authenticated', 'private.supplier_server_key', 'select')
+    and not has_table_privilege('service_role', 'private.supplier_server_key', 'select')  as clave_inaccesible,
   (select count(*) from public.supplier_links where mode = 'sync') = 46                    as vinculadas_46,
   (select count(*) from public.supplier_links where mode = 'manual') = 1                   as excluida_1,
   exists (select 1 from public.supplier_links l join public.product_variants v on v.id = l.variant_id

@@ -51,7 +51,8 @@ node tests/supplier-sync-endpoint-test.cjs  # /api/sync-mayorista: cron vs. admi
 node tests/supplier-sync-browser-test.cjs [carpeta de capturas]  # el panel completo en Chrome contra la base aislada
 node tests/supplier-sync-rollback-test.cjs  # controles SQL A/B/C y rollback (no toca supplier_orders de 20261109)
 node tests/supplier-sync-prices-test.cjs    # precios con y sin descuento: tarjetas REALES del 2026-12-11 (rebajada Y002), tachado, medio de pago, cantidad, HTML vs. datos
-node tests/supplier-sync-preview-db-test.cjs # la base rechaza consultar/aprobar/revertir/configurar con Origin de Preview (*.vercel.app ≠ producción)
+node tests/supplier-sync-server-key-test.cjs # clave del servidor: sin ella (navegador, Preview, clave secreta de Supabase) la base rechaza toda escritura; el catálogo solo lo entrega el servidor; rotación
+node tests/supplier-sync-integrity-test.cjs  # vinculación vigente al aplicar, automática solo sin alertas, candado único y carreras aplicar/excluir/desvincular/revincular/consultar
 node tests/supplier-sync-ui-test.cjs [carpeta de capturas]  # celular y escritorio: colores ▲▼, alertas rojo/amarillo, buscador, filtros, última actualización aplicada, confirmación
 node tests/supplier-sync-backup-test.cjs    # respaldo previo (supabase/backups) y control posterior (checks/20261118_verificar_actualizacion_precios.sql)
 ```
@@ -74,7 +75,7 @@ Compatibilidad de versiones: `PW` elige la versión de Postgres según el
 `embedded-postgres` instalado ahí. Correr db, endpoint y rollback con una
 carpeta de `embedded-postgres@15.x` y otra de `@17.x` (las dos que usa
 Supabase). El 2026-12-11 pasaron en 15.20 y 17.12 (db, endpoint, rollback,
-precios, Preview en la base) y en 17 las de navegador.
+precios) y en 17 las de navegador.
 
 Controles SQL para producción: `supabase/checks/20261118_antes_y_despues_sincronizacion.sql`
 (A antes de migrar, C foto de precios antes y después, B después de migrar y

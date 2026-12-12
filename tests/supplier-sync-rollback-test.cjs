@@ -48,6 +48,9 @@ const allTrue = (row) => Object.entries(row).filter(([, v]) => v !== true).map((
     await db.root.query(read("supabase/migrations/20261118000000_supplier_sync.sql"));
     await db.root.query(read("supabase/imports/20261118_vinculaciones_mayorista.sql"));
     bad = allTrue((await q(section("B")))[0]);
+    check("sin la clave del servidor, el control B lo marca", bad.length === 1 && bad[0] === "clave_del_servidor_cargada", bad);
+    await db.root.query(read("supabase/setup/20261118_clave_servidor_sincronizacion.sql"));
+    bad = allTrue((await q(section("B")))[0]);
     check("se puede volver a migrar y vincular: controles B todo true", bad.length === 0, bad);
     check("…y la huella de precios sigue igual", (await q(section("C")))[0].huella === before.huella);
   } catch (e) {
