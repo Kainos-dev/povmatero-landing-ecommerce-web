@@ -8,8 +8,9 @@ const BASE_COLUMNS =
   "id, created_at, updated_at, kind, status, expires_at, status_changed_at, stock_applied, " +
   "customer_id, customer_name, customer_email, customer_phone, item_count, total";
 // Columnas de las migraciones 20261110 (estados), 20261112 (cancelación por
-// falta de respuesta) y 20261114 (código público). Si la base todavía no tiene alguna (42703), se pide sin ella.
+// falta de respuesta), 20261114 (código público) y 20261226 (reserva sostenida). Si la base todavía no tiene alguna (42703), se pide sin ella.
 const COLUMN_SETS = [
+  BASE_COLUMNS + ", ready_at, delivered_at, auto_delivered, auto_deliver, cancel_reason, cancelled_at, auto_cancelled, public_code, legacy_public_code, reservation_held_at",
   BASE_COLUMNS + ", ready_at, delivered_at, auto_delivered, auto_deliver, cancel_reason, cancelled_at, auto_cancelled, public_code, legacy_public_code",
   BASE_COLUMNS + ", ready_at, delivered_at, auto_delivered, auto_deliver, cancel_reason, cancelled_at, auto_cancelled, public_code",
   BASE_COLUMNS + ", ready_at, delivered_at, auto_delivered, auto_deliver, cancel_reason, cancelled_at, auto_cancelled",

@@ -86,6 +86,16 @@ vincular). Respaldo previo: `supabase/backups/20261211_respaldo_previo_sincroniz
 Después de aplicar precios: `supabase/checks/20261118_verificar_actualizacion_precios.sql`.
 Rollback: `supabase/rollbacks/20261118_revertir_sincronizacion.sql`.
 
+## Cuentas corrientes (20261226) y API para Patrimonik
+
+```sh
+node tests/receivables-db-test.cjs                      # deudas, cobros, permisos, /api/cuentas-corrientes, cliente real de Patrimonik (../patrimonik), rollback
+node tests/receivables-browser-test.cjs [capturas]      # panel en Chrome, escritorio y celular
+```
+
+`supplier-sync-local.cjs` también sirve `/api/cuentas-corrientes` con un token ficticio y
+lo muestra al arrancar, para conectar un Patrimonik local.
+
 ## Navegador (Supabase simulado + guard)
 
 Para correr sin ninguna lectura de Supabase real, preparar una vez la caché del

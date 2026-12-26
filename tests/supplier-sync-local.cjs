@@ -19,6 +19,10 @@ const H = require("./supplier-sync-helpers.cjs");
 const { createLocalSupabase } = require("./local-sb.cjs");
 const { seedDemo } = require("./replenishment-demo.cjs");
 const syncHandler = require("../api/sync-mayorista.js");
+const accountsHandler = require("../api/cuentas-corrientes.js");
+
+// Token ficticio y fijo para conectar un Patrimonik local (PATRIMONIK_POVMATERO_TOKEN).
+const LOCAL_API_TOKEN = "povmatero-local-token-de-prueba-no-es-un-secreto-0001";
 
 const ROOT = H.ROOT;
 const PASSWORD = "povmatero-local";
@@ -91,6 +95,10 @@ async function start({ port = 5180, offline = false, reset = false, dir = path.j
           supabaseUrl: SB_URL, publishableKey: KEYS.anon, supplierFetch,
         });
       }
+      if (url.pathname === "/api/cuentas-corrientes") {
+        req.body = raw;
+        return await accountsHandler(req, res, { env: { PATRIMONIK_API_TOKEN: LOCAL_API_TOKEN, SUPABASE_SECRET_KEY: KEYS.service }, supabaseUrl: SB_URL });
+      }
       if (url.pathname === "/__local/cron") {
         const r = await fetch(`${ORIGIN}/api/sync-mayorista`, { headers: { Authorization: `Bearer ${KEYS.cron}` } });
         res.writeHead(r.status, { "content-type": "application/json" });
@@ -132,6 +140,7 @@ async function start({ port = 5180, offline = false, reset = false, dir = path.j
     log(`  Admin:   ${H.USERS.admin.email} / ${PASSWORD}`);
     log(`  Cliente: ${H.USERS.cliente.email} / ${PASSWORD} (sin permisos de admin)`);
     log(`  Mayorista: ${OFFLINE ? "páginas guardadas el 2026-12-09 (--offline)" : "sitio REAL (solo lectura, 10 pedidos por consulta)"}`);
+    log(`  Patrimonik local: PATRIMONIK_POVMATERO_URL=${ORIGIN}/api/cuentas-corrientes PATRIMONIK_POVMATERO_TOKEN=${LOCAL_API_TOKEN}`);
     log(`  Simular la tarea diaria: ${ORIGIN}/__local/cron`);
     log(`  Base aislada en tests/${path.basename(dir)} (no es Supabase). Ctrl+C para cerrar.\n`);
   }

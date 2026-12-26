@@ -3,6 +3,8 @@
 // el panel). #/pedidos?tab=yerbas&f=pendiente
 import { h, mount, errorMessage, formatPrice, normalizeText } from "../ui.js";
 import { listOrders, STATUS, uiStatus, runOrderMaintenance, cancelReason, orderLabel } from "../api/orders.js";
+import { orderPaymentStates } from "../api/receivables.js";
+import { payBadge } from "./receivableUi.js";
 
 const TABS = [["yerbas", "Yerbas"], ["tienda", "Tienda"], ["presencial", "Ventas"]];
 
@@ -39,21 +41,24 @@ export function statusBadge(order) {
   return h("span", { class: `badge order-st order-st-${st}` }, STATUS[st]?.label ?? st);
 }
 
-function orderCard(o) {
+function orderCard(o, payment) {
   const st = o.kind === "yerbas" ? uiStatus(o) : null;
   let when = null;
-  if (st === "pendiente" && o.status === "pendiente" && o.expires_at) {
+  if (st === "pendiente" && o.reservation_held_at) {
+    when = h("span", { class: "order-when" }, "Reserva sin vencimiento: tiene un pago o deuda anotados");
+  } else if (st === "pendiente" && o.status === "pendiente" && o.expires_at) {
     const soon = new Date(o.expires_at) - Date.now() < 12 * 3600e3;
     when = h("span", { class: soon ? "order-when text-alert" : "order-when" },
       `Si no se atiende, se cancela ${relativeTime(o.expires_at)}`);
-  } else if (st === "cancelado" && cancelReason(o)) {
-    when = h("span", { class: "order-when" }, cancelReason(o));
+  } else if (st === "cancelado" && o.kind === "yerbas") {
+    when = h("span", { class: "order-when" }, cancelReason(o) ?? "Cancelado a mano");
   }
   return h("li", {},
     h("a", { class: "order-card", href: `#/pedidos/${o.id}` },
       h("div", { class: "order-card-top" },
         h("strong", { class: "order-num" }, orderLabel(o)),
         statusBadge(o),
+        payment ? payBadge(payment) : null,
         h("span", { class: "order-date muted" }, DATE.format(new Date(o.created_at)))),
       h("div", { class: "order-card-name" }, o.customer_name || o.customer_email || "Cliente sin nombre",
         o.kind === "presencial" && !o.customer_id ? h("span", { class: "chip chip-sm" }, "Sin asignar") : null),
@@ -82,11 +87,12 @@ export async function renderOrders(view, query = {}) {
 
   async function load() {
     refresh.disabled = true;
-    let orders;
+    let orders, payments = {};
     try {
       // Primero, cancelación (reserva vencida en «Pendiente») y entrega automática (24 h en «Listo»). Idempotente.
       if (tab === "yerbas") await runOrderMaintenance().catch((err) => console.warn("Mantenimiento de pedidos:", err));
-      orders = await listOrders(tab);
+      // La marca de pago es aparte: si falla, la lista se muestra igual.
+      [orders, payments] = await Promise.all([listOrders(tab), orderPaymentStates().catch((err) => { console.warn("Pagos:", err); return {}; })]);
     } catch (err) {
       console.error(err);
       const missing = /kind|status/.test(err?.message ?? "") && err?.code === "42703";
@@ -97,11 +103,11 @@ export async function renderOrders(view, query = {}) {
       return;
     }
     refresh.disabled = false;
-    draw(orders);
+    draw(orders, payments);
   }
   refresh.addEventListener("click", load);
 
-  function draw(orders) {
+  function draw(orders, payments) {
     const search = h("input", { type: "search", class: "input", placeholder: "Buscar por código, nombre o teléfono…", "aria-label": "Buscar pedidos", value: query.q ?? "" });
     const list = h("ul", { class: "order-list" });
     const count = h("p", { class: "muted" });
@@ -138,7 +144,7 @@ export async function renderOrders(view, query = {}) {
         || (digits.length >= 3 && String(o.customer_phone ?? "").replace(/\D/g, "").includes(digits))));
       count.textContent = `${visible.length} ${visible.length === 1 ? "pedido" : "pedidos"}`;
       mount(list, visible.length
-        ? visible.map(orderCard)
+        ? visible.map((o) => orderCard(o, payments[o.id]))
         : h("li", { class: "empty-box" }, tab === "yerbas"
           ? (active?.[0] === "pendiente" ? "No hay pedidos de yerbas pendientes." : "No hay pedidos con este estado.")
           : tab === "presencial" ? "Todavía no hay ventas presenciales." : "Todavía no hay pedidos de la tienda."));

@@ -1929,3 +1929,22 @@ a.move:hover { background: var(--a-sunken); }
   .sync-filters select.input { flex: 1 1 calc(50% - 5px); }
   .sync-count { flex-basis: 100%; text-align: left; }
 }
+
+/* ---------- Cuentas corrientes ---------- */
+.debt { border-top: 1px solid var(--a-line); padding-top: 12px; }
+.debt > summary { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; cursor: pointer; list-style: none; }
+.debt > summary::-webkit-details-marker { display: none; }
+.debt[open] > summary { margin-bottom: 12px; }
+.debt > p { margin-bottom: 10px; }
+.debt-title, .debt-side, .debt-pay-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.debt-side { align-items: flex-end; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.debt-body, .debt-form { display: flex; flex-direction: column; gap: 12px; }
+.debt-sums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.debt-sums dt { font-size: var(--a-text-xs); color: var(--a-muted); }
+.debt-sums dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.debt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.debt-fields [hidden] { display: none; }
+.debt-history summary { cursor: pointer; font-size: var(--a-text-sm); font-weight: 600; color: var(--a-fg-2); }
+.debt-history ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.debt-history li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.debt-history li.is-voided strong { text-decoration: line-through; color: var(--a-muted); }

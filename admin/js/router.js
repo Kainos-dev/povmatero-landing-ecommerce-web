@@ -21,6 +21,7 @@ import { renderYerbaCreate } from "./views/yerbaCreate.js";
 import { renderImageOptimize } from "./views/imageOptimize.js";
 import { renderNotifications } from "./views/notifications.js";
 import { renderSupplierSync } from "./views/supplierSync.js";
+import { renderAccounts } from "./views/accounts.js";
 
 const DEFAULT_ROUTE = "#/inicio";
 
@@ -34,6 +35,7 @@ const routes = [
   [/^#\/pedidos\/?$/,          (view, m, q) => renderOrders(view, q),               "#/pedidos"],
   [/^#\/pedidos\/(\d+)\/?$/,   (view, m) => renderOrderDetail(view, Number(m[1])),  "#/pedidos"],
   [/^#\/inventario\/?$/,       (view, m, q) => renderInventory(view, q),            "#/inventario"],
+  [/^#\/cuentas\/?$/,          (view, m, q) => renderAccounts(view, q),             "#/cuentas"],
   [/^#\/clientes\/?$/,         (view) => renderCustomers(view),                     "#/clientes"],
   [/^#\/imagenes\/?$/,         (view) => renderImageMigration(view),                "#/imagenes"],
   [/^#\/importar-(costos|precios)\/?$/, (view) => renderCostImport(view),             "#/importar-precios"],
@@ -49,7 +51,7 @@ const routes = [
 ];
 
 // Secciones que en el celular viven dentro de «Más».
-const IN_MORE = new Set(["#/optimizar-imagenes", "#/stock-rapido", "#/avisos", "#/clientes", "#/gondola", "#/estadisticas", "#/imagenes", "#/importar-precios", "#/sincronizacion-mayorista", "#/revision", "#/notificaciones", "#/mas"]);
+const IN_MORE = new Set(["#/cuentas", "#/optimizar-imagenes", "#/stock-rapido", "#/avisos", "#/clientes", "#/gondola", "#/estadisticas", "#/imagenes", "#/importar-precios", "#/sincronizacion-mayorista", "#/revision", "#/notificaciones", "#/mas"]);
 
 // Marca en «Pedidos» con los pedidos de yerbas pendientes (sin vencer).
 let badgeTimer = 0;

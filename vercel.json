@@ -4,7 +4,8 @@
     "api/restock-send.js": { "maxDuration": 60 },
     "api/push-send.js": { "maxDuration": 60 },
     "api/cron-pedidos.js": { "maxDuration": 60 },
-    "api/sync-mayorista.js": { "maxDuration": 120 }
+    "api/sync-mayorista.js": { "maxDuration": 120 },
+    "api/cuentas-corrientes.js": { "maxDuration": 15 }
   },
   "crons": [
     {

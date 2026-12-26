@@ -65,7 +65,7 @@ export function exitConciliation(plan, { onConfirm, onCancel }) {
         plan.orders?.length ? h("ul", { class: "concile-orders" }, plan.orders.map((o) => h("li", {},
           h("a", { href: `#/pedidos/${o.order_id}`, target: "_blank", rel: "noopener" }, `Pedido #${o.order_id}`),
           ` · ${o.customer_name || "Cliente"} · ${o.quantity} ${o.quantity === 1 ? "unidad" : "unidades"} · ${STATUS[o.status] ?? o.status}`,
-          o.status === "pendiente" && o.expires_at ? ` · reserva hasta ${DATE.format(new Date(o.expires_at))}` : ""))) : null,
+          o.status === "pendiente" && o.expires_at && o.expires_at < "2999" ? ` · reserva hasta ${DATE.format(new Date(o.expires_at))}` : ""))) : null,
         h("label", { class: "check-inline concile-ack" }, ack,
           ` Confirmo registrar la salida y dejar ${name} como faltante.`)));
       confirm.disabled = true;

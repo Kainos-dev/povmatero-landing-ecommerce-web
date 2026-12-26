@@ -9,6 +9,7 @@ import {
   FLOW, FLOW_LABEL, isExpired, runOrderMaintenance, commitsStock, isEditable, canCancel, uiStatus, autoDeliveryAt, markReady, cancelReason, PENDING_HOURS, reservationHours, orderLabel,
 } from "../api/orders.js";
 import { statusBadge, relativeTime } from "./orders.js";
+import { paymentPanel, cancelWarning } from "./orderPayment.js";
 import { linkOrderCustomer, cancelSale, toolErrorMessage } from "../api/stockTools.js";
 import { customerPicker } from "./stockTools.js";
 import { refreshOrdersBadge } from "../router.js";
@@ -70,6 +71,7 @@ function draw(view, order) {
       statusBadge(order)),
     yerbas ? statusPanel(order, reload) : sale ? salePanel(order, reload) : h("p", { class: "notice-info" },
       "Pedido de la tienda: es la solicitud que el cliente envió por WhatsApp. No tiene estados ni mueve stock."),
+    paymentPanel(order, reload),
     h("div", { class: "order-grid" },
       itemsPanel(order, reload),
       h("div", { class: "pane-stack" },
@@ -106,8 +108,10 @@ function statusPanel(order, reload) {
       " ", reason && order.status === "pendiente"
         ? `Pasaron ${reservationHours(order)} h en «Pendiente» (desde ${formatDate(order.created_at)}): la reserva de stock ya se liberó.`
         : reason ? `Estuvo ${reservationHours(order)} h en «Pendiente» sin confirmarse. No se descontó stock.`
-        : returned ? "El stock que se había descontado se devolvió." : "");
-  } else if (st === "pendiente") note = h("p", { class: "muted" }, (order.status === "pendiente"
+        : `Cancelado a mano. ${returned ? "El stock que se había descontado se devolvió." : ""}`);
+  } else if (st === "pendiente") note = h("p", { class: "muted" }, (order.reservation_held_at
+      ? "Reserva el stock sin vencimiento porque tiene un pago o deuda anotados. "
+      : order.status === "pendiente"
       ? `Reserva el stock hasta ${formatDate(order.expires_at)} (${relativeTime(order.expires_at)}). Si para entonces no está listo, se cancela por falta de respuesta. `
       : "Reserva el stock. ")
     + `Al marcarlo listo se descuentan ${units} ${units === 1 ? "unidad" : "unidades"} del stock.`);
@@ -168,6 +172,7 @@ function statusPanel(order, reload) {
     yes.addEventListener("click", () => run(() => setOrderStatus(order.id, "cancelado"), yes, `Pedido ${orderLabel(order)} cancelado.`));
     mount(slot, h("div", { class: "confirm-box confirm-danger" },
       h("strong", {}, `¿Cancelar el pedido ${orderLabel(order)}?`),
+      cancelWarning(order.id),
       h("span", {}, order.status === "listo"
         ? `Se devuelven ${units} ${units === 1 ? "unidad" : "unidades"} al stock. No se puede deshacer.`
         : "Deja de reservar stock. No se puede deshacer."),
@@ -237,6 +242,7 @@ function salePanel(order, reload) {
     });
     mount(slot, h("div", { class: "confirm-box confirm-danger" },
       h("strong", {}, `¿Anular la venta ${orderLabel(order)}?`),
+      cancelWarning(order.id),
       h("span", {}, `Se devuelven ${units} ${units === 1 ? "unidad" : "unidades"} al stock.`),
       h("div", { class: "actions" }, yes, h("button", { type: "button", class: "btn-ghost btn-sm", onclick: draw }, "No"))));
   }
@@ -407,7 +413,7 @@ function historyPanel(order) {
         if (e.event === "estado") {
           const auto = e.detail?.automatico
             ? (e.to_status === "cancelado" ? ` · automático: ${e.detail?.motivo ?? "Cancelado por falta de respuesta"} (${e.detail?.horas ?? PENDING_HOURS} h)` : " (automático, 24 h)")
-            : "";
+            : e.to_status === "cancelado" ? " · manual" : "";
           detail = `${HISTORY_LABEL[e.from_status] ?? e.from_status} → ${HISTORY_LABEL[e.to_status] ?? e.to_status}${e.detail?.vencido ? " (la reserva había vencido)" : ""}${auto}`;
         } else if (e.event === "editado") {
           const before = (e.detail?.antes ?? []).reduce((n, l) => n + Number(l.quantity), 0);
